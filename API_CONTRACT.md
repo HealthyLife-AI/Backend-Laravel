@@ -590,6 +590,11 @@ to login":
 
 **422** — missing `refresh_token`.
 
+Parallel or retried refreshes with the same token within
+`JWT_REFRESH_GRACE_SECONDS` (30 s) all get the **same** new pair, so it does not
+matter which response the client stores (BE-09). Reuse outside that window
+also invalidates the access tokens already issued, not only the refresh tokens.
+
 ---
 
 ## `POST /auth/logout`
