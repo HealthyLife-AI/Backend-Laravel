@@ -45,6 +45,7 @@ class User extends Authenticatable
             'session_version' => 'integer',
             'is_demo' => 'boolean',
             'password_is_temporary' => 'boolean',
+            'terms_accepted_at' => 'datetime',
         ];
     }
 

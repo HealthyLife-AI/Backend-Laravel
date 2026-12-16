@@ -502,6 +502,7 @@ here — a nutritionist creates them via invite link (Sprint 2, US-02).
 | `name` | required, string, max 255 |
 | `email` | required, string, valid email, max 255, unique |
 | `password` | required, matches `password_confirmation`, min 8 chars, mixed case, at least one number |
+| `terms_version` | optional, `Y-m-d`: the "Last updated" date of the terms shown on the sign-up screen (FE-01). Stored with the time of sign-up; omitted = nothing recorded |
 
 **201 Created** — User object + token pair (flattened into one object, `user` nested):
 
@@ -679,7 +680,7 @@ working at once.
 verified e-mail), then signs the person in — matching by Google id, then by
 verified e-mail, else creating a new nutritionist. Throttle: 10/min.
 
-Request: `{ "access_token": "ya29...." }`
+Request: `{ "access_token": "ya29....", "terms_version": "2026-12-16" }` (`terms_version` optional, as on register; recorded for a nutritionist when it differs from the one already stored).
 Response `200`: same body as `POST /auth/login`.
 Errors: `401` token rejected · `403` `follow_up_ended` (the e-mail belongs to a
 patient whose follow-up has ended; see Common shapes) · `423` account locked ·
