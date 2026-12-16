@@ -9,6 +9,7 @@ use App\Models\Subscriber;
 use App\Services\Ai\OpenAiCompatibleClient;
 use App\Services\AiSummaries\WeeklySummaryService;
 use App\Services\Alerts\AlertEvaluationService;
+use App\Services\Notifications\PushBatch;
 use App\Support\Phone;
 use App\Support\TrustedProxies;
 use App\Support\Username;
@@ -26,7 +27,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         // One batch per process: every NotificationService feeds the same push fan-out.
-        $this->app->singleton(\App\Services\Notifications\PushBatch::class);
+        $this->app->singleton(PushBatch::class);
 
         // S5-03 follow-up: WeeklySummaryService gets its own optional
         // credential profile (config('ai.summary')) so the weekly job
@@ -110,9 +111,16 @@ class AppServiceProvider extends ServiceProvider
         // config/load_test.php): a test that signs in as three accounts would otherwise hit this
         // per-account limit at about 6 requests a second in total and measure the limiter, not the
         // server. It is 120 like everyone else's unless that variable is set; real users never see it.
+        //
+        // FE-16: nutritionists have their own, higher ceiling (config/rate_limits.php); the dashboard
+        // fans out to many calls a page. Patients and the unauthenticated keep the default.
         RateLimiter::for('api', function (Request $request) {
             $user = $request->user();
-            $perMinute = $user?->is_demo ? (int) config('load_test.demo_api_requests_per_minute') : 120;
+            $perMinute = match (true) {
+                (bool) $user?->is_demo => (int) config('load_test.demo_api_requests_per_minute'),
+                (bool) $user?->hasRole('nutritionist') => (int) config('rate_limits.nutritionist_api_per_minute'),
+                default => (int) config('rate_limits.api_per_minute'),
+            };
 
             return Limit::perMinute($perMinute)->by($user?->id ?: $request->ip());
         });

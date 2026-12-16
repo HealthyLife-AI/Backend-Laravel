@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * Phase 4, A: metadata of one uploaded medical report. The file is on the private
  * reports disk, encrypted; `path` is itself stored encrypted and is never serialized.
  */
-#[Fillable(['subscriber_id', 'uploaded_by', 'category', 'title', 'report_date', 'mime', 'size_bytes', 'pages', 'path', 'sha256', 'nutritionist_note', 'reviewed_at', 'reviewed_by', 'purged_at'])]
+#[Fillable(['subscriber_id', 'uploaded_by', 'category', 'title', 'report_date', 'mime', 'size_bytes', 'pages', 'path', 'sha256', 'nutritionist_note', 'reviewed_at', 'reviewed_by', 'purged_at', 'backed_up_at'])]
 class PatientReport extends Model
 {
     use SoftDeletes;
@@ -26,6 +26,7 @@ class PatientReport extends Model
             'pages' => 'integer',
             'reviewed_at' => 'datetime',
             'purged_at' => 'datetime',
+            'backed_up_at' => 'datetime',
             'path' => 'encrypted',
         ];
     }
