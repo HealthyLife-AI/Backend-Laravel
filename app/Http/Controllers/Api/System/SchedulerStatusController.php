@@ -43,6 +43,7 @@ class SchedulerStatusController extends Controller
 
         // Not a self-triggered task (see bootstrap/app.php), so no slot or overdue flag: just the last outcome.
         $jobs['backup'] = ['last_ran_at' => $scheduler->lastRan('backup')?->toIso8601String(), 'last_result' => $scheduler->lastResult('backup')];
+        $jobs['reports_backup'] = ['last_ran_at' => $scheduler->lastRan('reports_backup')?->toIso8601String(), 'last_result' => $scheduler->lastResult('reports_backup')];
 
         return response()->json([
             'queue' => $this->queue(),
