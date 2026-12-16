@@ -2202,6 +2202,20 @@ names live in PRD §8 "Open Decisions" and the PRD itself says they are
 worth re-examining. Allowed values are enforced at
 `NutritionistProfile::TIERS`, where changing them costs no migration.
 
+### `DELETE /me/nutritionist-account`
+
+FE-14. Role `nutritionist`, rate-limited (`account-deletion`). Deletes the
+caller's own account and everything that is hers (profile, sessions,
+appointments, templates, notices). Body: `{ "password": "..." }`; an account
+created by Google sign-in may send `{ "confirm_email": "her@email" }` instead
+(case-insensitive).
+
+- **204**: deleted; every token stops working.
+- **422** on `password`: neither confirmation matched.
+- **409** `{ "code": "nutritionist_has_patients", "patients": 3 }`: she still
+  has patients (active or archived). Nothing is deleted; she deletes them first.
+- **409** `{ "code": "admin_account" }`: admins are not deleted this way.
+
 ### `GET /me/nutritionist`
 
 For the **patient app**: the patient's own nutritionist — how to address them
