@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Account\AccountController;
+use App\Http\Controllers\Api\Account\NutritionistAccountController;
 use App\Http\Controllers\Api\Admin\AdminAiUsageController;
 use App\Http\Controllers\Api\Admin\AdminFoodController;
 use App\Http\Controllers\Api\Admin\AdminNutritionistController;
@@ -454,6 +455,11 @@ Route::prefix('v1')->name('api.')->group(function () {
     Route::middleware(['jwt', 'role:nutritionist'])->group(function () {
         Route::get('me/nutritionist-profile', [NutritionistProfileController::class, 'show'])->name('me.nutritionist-profile.show');
         Route::put('me/nutritionist-profile', [NutritionistProfileController::class, 'update'])->name('me.nutritionist-profile.update');
+
+        // FE-14: delete my own nutritionist account (password, or email for a Google account).
+        Route::delete('me/nutritionist-account', [NutritionistAccountController::class, 'destroy'])
+            ->middleware('throttle:account-deletion')
+            ->name('me.nutritionist-account.destroy');
     });
 
     // S4-03/S4-04 / FR-18, FR-19 / progress.view: plan-vs-actual and the
