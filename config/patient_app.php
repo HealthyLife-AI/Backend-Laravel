@@ -78,7 +78,7 @@ return [
     */
 
     'consent' => [
-        'version' => env('CONSENT_VERSION') ?: '2026-10-01',
+        'version' => env('CONSENT_VERSION') ?: '2026-12-16',
         'policy_url' => env('CONSENT_POLICY_URL')
             ?: (env('FRONTEND_URL') ? rtrim((string) env('FRONTEND_URL'), '/').'/privacy' : null),
         // Whether each came from the environment rather than a default;
