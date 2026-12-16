@@ -2080,7 +2080,8 @@ three round-trips to paint one screen is what NFR-01 is trying to avoid.
     { "date": "2026-09-10", "planned_calories": 1850, "logged_calories": 1720 },
     { "date": "2026-09-11", "planned_calories": 1850, "logged_calories": 0 },
     { "date": "2026-09-12", "planned_calories": null, "logged_calories": 640 }
-  ]
+  ],
+  "weight_start": { "recorded_at": "2026-06-01", "weight_kg": 91.4 }
 }
 ```
 
@@ -2105,6 +2106,13 @@ their client's logs — `/me/meal-logs` is the client's own endpoint.
   It is calories, not adherence; the on-plan ratio is `adherence` above.
 - Both sides are computed by the same `macrosFor()` arithmetic that built
   the plan, so the two bars can never disagree by a rounding difference.
+
+`weight_start` (added 2026-12) is the **first reading ever**, ignoring
+`from`/`to`: the earliest `recorded_at`, and the first entered when two
+share that day. It is `null` until a reading exists. The patient app uses it
+for "your weight went down/up {x} kg since your first measurement"; it is
+the only all-time figure in this response. Additive: clients that don't
+read it are unaffected.
 
 `change` compares the **first and last reading in the window**, answering
 "what changed this month" rather than against an all-time baseline. It is

@@ -21,6 +21,10 @@ use Illuminate\Support\Collection;
  * this month". It is null when the window holds fewer than two readings —
  * one reading is a position, not a trend, and reporting a change of 0
  * would imply the client held steady when nothing was actually measured.
+ *
+ * `weight_start` is the one all-time figure: the first weight ever
+ * recorded, whatever the window, so the patient app can say how much the
+ * weight moved since the first measurement.
  */
 class ProgressReportService
 {
@@ -63,6 +67,26 @@ class ProgressReportService
             // this response rather than behind its own endpoint because
             // one screen renders all of these blocks together.
             'daily_calories' => $this->adherence->dailyCalories($subscriber, $from, $to),
+            'weight_start' => $this->weightStart($subscriber),
+        ];
+    }
+
+    /**
+     * The first reading ever, ignoring the date window: the earliest date,
+     * and the first entered when two share it. Null when nothing has been
+     * recorded yet.
+     *
+     * @return array{recorded_at: string, weight_kg: float}|null
+     */
+    private function weightStart(Subscriber $subscriber): ?array
+    {
+        $first = $subscriber->bodyCompositionReadings()
+            ->reorder('recorded_at')->orderBy('id')
+            ->first(['recorded_at', 'weight_kg']);
+
+        return $first === null ? null : [
+            'recorded_at' => $first->recorded_at->toDateString(),
+            'weight_kg' => (float) $first->weight_kg,
         ];
     }
 
