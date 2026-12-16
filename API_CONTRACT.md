@@ -472,6 +472,11 @@ the standard `errors` object pointing at the field.
 
 Also sets a `Retry-After` header (seconds).
 
+Every other endpoint shares one per-user limit (per IP when signed out):
+**120 requests a minute**, or **600 for a nutritionist** (the dashboard's
+patient page alone makes about 26 calls; `API_RATE_NUTRITIONIST_PER_MINUTE`).
+The paid and sensitive routes keep their own lower limits listed with them.
+
 ---
 
 ## Authentication (Sprint 1)
