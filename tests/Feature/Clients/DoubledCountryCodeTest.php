@@ -43,6 +43,7 @@ class DoubledCountryCodeTest extends TestCase
             'israel prefix' => ['+972972501234567'],
             'saudi' => ['+966966501234567'],
             'yemen' => ['+967967771234567'],
+            'kuwait (a 965… number pasted after +965)' => ['+96596596512345'],
             'written with 00' => ['00970970599123456'],
             'with spaces and dashes' => ['+970 970-599 123 456'],
             'eastern digits' => ['+٩٧٠٩٧٠٥٩٩١٢٣٤٥٦'],
@@ -67,6 +68,22 @@ class DoubledCountryCodeTest extends TestCase
         foreach (['+970599123456', '+966501234567', '+967771234567', '+962791234567', '+201012345678', '+447911123456'] as $phone) {
             $this->add($phone, $nutritionist)->assertCreated();
         }
+    }
+
+    /**
+     * Kuwaiti and Omani numbers are 8 digits and mobiles start with 9, so a real
+     * number can begin with the country's own code: +965 9651 2345 is not doubled.
+     */
+    public function test_a_kuwaiti_or_omani_number_that_starts_with_its_own_code_is_accepted(): void
+    {
+        $nutritionist = User::factory()->nutritionist()->create(['country' => 'KW']);
+
+        foreach (['+96596512345', '+96550012345', '+96896812345'] as $phone) {
+            $this->add($phone, $nutritionist)->assertCreated();
+        }
+
+        $this->assertNull(Phone::doubledCountryCode('+96596512345'));
+        $this->assertSame('965', Phone::doubledCountryCode('+96596596512345'));
     }
 
     /** The check keys on the number repeating ITS OWN prefix, not on any repeated digits. */

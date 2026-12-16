@@ -56,7 +56,7 @@ class DashboardController extends Controller
             'not_logged_today' => (int) $row->not_logged_today,
             'archived' => Subscriber::query()->archived()->count(),
             'appointments_today' => Appointment::query()->where('nutritionist_id', $request->user()->id)->where('status', 'booked')
-                ->whereBetween('starts_at', [now(config('scheduling.timezone'))->startOfDay()->setTimezone(config('app.timezone')), now(config('scheduling.timezone'))->endOfDay()->setTimezone(config('app.timezone'))])->count(),
+                ->whereBetween('starts_at', [now(ClinicDay::clinicZone($request->user()))->startOfDay()->setTimezone(config('app.timezone')), now(ClinicDay::clinicZone($request->user()))->endOfDay()->setTimezone(config('app.timezone'))])->count(),
             'pending_proposals' => ProfileProposal::query()->where('status', 'pending')->whereIn('subscriber_id', Subscriber::query()->select('id'))->count(),
         ]);
     }

@@ -56,6 +56,7 @@ class AuthController extends Controller
         ]);
 
         $user->assignRole('nutritionist');
+        $this->recordTermsAcceptance($user, $request->input('terms_version'));
 
         // BE-17: a mail failure must not lose the sign-up; they can ask for it again.
         try {
@@ -178,7 +179,21 @@ class AuthController extends Controller
             throw new FollowUpEndedException(app(FollowUpService::class)->endedDetails($user));
         }
 
+        if ($user->hasRole('nutritionist')) {
+            $this->recordTermsAcceptance($user, $request->input('terms_version'));
+        }
+
         return $this->tokenResponse($user, $request, 200);
+    }
+
+    /** FE-01: which terms version they accepted, and when; a version already recorded is kept with its time. */
+    private function recordTermsAcceptance(User $user, ?string $version): void
+    {
+        if ($version === null || $version === $user->terms_version) {
+            return;
+        }
+
+        $user->forceFill(['terms_version' => $version, 'terms_accepted_at' => now()])->save();
     }
 
     /**
@@ -263,6 +278,12 @@ class AuthController extends Controller
 
         if ($token !== null) {
             $this->refreshTokens->revoke($token);
+
+            // BE-10: the last session ending takes the push token with it. With another
+            // session still open the token may be that device's, so it is kept.
+            if (! $this->refreshTokens->hasOpenSession($token->user)) {
+                $token->user->forceFill(['fcm_token' => null])->save();
+            }
         }
 
         return response()->json(['message' => 'Logged out.']);
@@ -288,7 +309,8 @@ class AuthController extends Controller
 
         // The patient chose their own password: the generated one is gone.
         $user->forceFill(['password' => $request->string('password')->toString(), 'password_is_temporary' => false])->save();
-        $this->refreshTokens->endAllSessions($user);
+        // This device stays signed in (new pair below) and keeps its push token.
+        $this->refreshTokens->endAllSessions($user, keepPushToken: true);
 
         return $this->tokenResponse($user, $request, 200);
     }

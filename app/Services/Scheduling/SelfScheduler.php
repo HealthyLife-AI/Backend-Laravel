@@ -26,14 +26,16 @@ use Illuminate\Support\Facades\Cache;
  *   all idempotent (alerts don't duplicate an open one; a week's summary is
  *   replaced, not appended; a measurement reminder is sent once per due
  *   date, whenever the job first runs on or after it).
- * - the morning message (07:30): like the log reminders, only within 3 hours of its slot.
- * - log reminders: only within 3 hours of 20:00. A reminder about "today"
+ * - the morning message (07:30) and log reminders (20:00), X-01: due every
+ *   quarter hour; each run sends to the patients whose OWN clock passed the
+ *   slot less than 3 hours ago, once per local date. A reminder about "today"
  *   pushed at 3am (because that's when the first request came in) would
  *   be wrong, so a missed evening is skipped instead.
  */
 class SelfScheduler
 {
-    private const REMINDER_WINDOW_HOURS = 3;
+    /** Tasks that run every 15 minutes; the command itself decides, per patient's zone, who is due. */
+    public const QUARTER_HOURLY = ['reminders', 'morning', 'measurements', 'checkins'];
 
     /** @var array<string, string> task key => artisan command */
     public const TASKS = [
@@ -97,25 +99,22 @@ class SelfScheduler
             return false;
         }
 
-        // Like the evening reminder, a "good morning" at 3pm is wrong: a missed morning is skipped.
-        if ($task === 'reminders' || $task === 'morning') {
-            return $now->lessThan($slot->addHours(self::REMINDER_WINDOW_HOURS));
-        }
-
         return true;
     }
 
     /** The most recent moment (UTC) this task was scheduled for, at or before `$now`. */
     public function latestSlot(string $task, CarbonImmutable $now): CarbonImmutable
     {
+        // X-01: these two run every 15 minutes and pick, per patient, whose local slot has just passed.
+        if (in_array($task, self::QUARTER_HOURLY, true)) {
+            return $now->utc()->setTime($now->utc()->hour, intdiv($now->utc()->minute, 15) * 15);
+        }
+
         $local = $now->setTimezone(config('scheduling.timezone'));
 
         $slot = match ($task) {
             'alerts' => $local->setTime(6, 0),
-            'reminders' => $local->setTime(20, 0),
             'summaries' => $local->startOfWeek(CarbonImmutable::MONDAY)->setTime(7, 0),
-            'measurements', 'checkins' => $local->setTime(9, 0),
-            'morning' => $local->setTime(7, 30),
         };
 
         if ($slot->greaterThan($local)) {

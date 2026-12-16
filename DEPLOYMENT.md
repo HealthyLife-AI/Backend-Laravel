@@ -115,6 +115,14 @@ through `bin/web.sh`, and `php artisan optimize` runs there too — see
 that verify both after a deploy. (The Procfile mentioned further down this
 file as missing exists now: `web` and `release` are in it.)
 
+Upload limits (X-11): `.php/uploads.ini`, loaded the same way, raises
+`upload_max_filesize` to 11M and `post_max_size` to 12M for medical reports
+(up to 10 MB) and turns off `display_errors`. The deploy log prints the
+values in effect ("Upload limits: ..."). The proxy in front of the app must
+allow the same body size; on Dokku:
+`dokku nginx:set <app> client-max-body-size 12m` then
+`dokku proxy:build-config <app>`.
+
 ## Scheduler (alerts, log reminders, weekly AI summaries)
 
 **No cron needed anymore (2026-09-27).** The three jobs now also run with

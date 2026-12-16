@@ -37,6 +37,10 @@ class UpdateNutritionistProfileRequest extends FormRequest
             'whatsapp_number' => ['nullable', 'string', 'regex:'.NutritionistProfile::WHATSAPP_PATTERN],
             'reply_hours' => ['nullable', 'string', 'max:100'],
             'bio' => ['nullable', 'string', 'max:1000'],
+
+            // X-01: the clinic zone (IANA, e.g. Asia/Kuwait). Stored on the user, not the
+            // profile; a patient without an override or a phone zone lives in it.
+            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all'],
         ];
     }
 }

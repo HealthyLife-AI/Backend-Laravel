@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Appointment;
 use App\Models\User;
+use App\Support\ClinicDay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,7 +13,8 @@ class AppointmentResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        $tz = (string) config('scheduling.timezone');
+        // X-01: in the clinic zone the nutritionist's availability is set in.
+        $tz = ClinicDay::clinicZone($this->nutritionist_id);
         $isPatient = (bool) $request->user()?->hasRole('client');
 
         return [

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Consent;
 
+use App\Models\NotificationPreference;
 use App\Models\PatientConsent;
 use App\Models\Subscriber;
 use App\Models\User;
@@ -294,7 +295,7 @@ class ConsentTest extends TestCase
 
         $this->getJson('/api/v1/me/consent', $token)->assertOk()->assertExactJson([
             'required' => true,
-            'current_version' => '2026-10-01',
+            'current_version' => '2026-12-16',
             'accepted_version' => null,
             'accepted_at' => null,
             'policy_url' => null,
@@ -303,12 +304,26 @@ class ConsentTest extends TestCase
             $this->json($method, $uri, [], $token)
                 ->assertForbidden()
                 ->assertJsonPath('code', 'consent_required')
-                ->assertJsonPath('current_version', '2026-10-01')
+                ->assertJsonPath('current_version', '2026-12-16')
                 ->assertJsonPath('policy_url', null);
         }
 
-        $this->postJson('/api/v1/me/consent', ['version' => '2026-10-01'], $token)->assertCreated()->assertJsonPath('required', false);
+        $this->postJson('/api/v1/me/consent', ['version' => '2026-12-16'], $token)->assertCreated()->assertJsonPath('required', false);
         $this->getJson('/api/v1/me/meal-logs', $token)->assertOk();
+    }
+
+    /** L-01: the policy of 2026-12-16 changed materially, so a patient who accepted the previous one is asked again. */
+    public function test_a_patient_who_accepted_the_previous_policy_is_asked_again(): void
+    {
+        $token = $this->auth();
+        $this->postJson('/api/v1/me/consent', ['version' => '2026-10-01'], $token)->assertCreated();
+        $this->getJson('/api/v1/me/meal-logs', $token)->assertOk();
+
+        // The release ships with the new default version.
+        $this->bootConsentConfigWith([]);
+
+        $this->getJson('/api/v1/me/meal-logs', $token)
+            ->assertForbidden()->assertJsonPath('code', 'consent_required')->assertJsonPath('current_version', '2026-12-16');
     }
 
     public function test_a_blank_version_uses_the_default_and_never_answers_503(): void
@@ -318,7 +333,7 @@ class ConsentTest extends TestCase
         foreach (['production', 'staging', 'local'] as $env) {
             $this->app['env'] = $env;
             $this->getJson('/api/v1/me/meal-logs', $this->auth())
-                ->assertForbidden()->assertJsonPath('code', 'consent_required')->assertJsonPath('current_version', '2026-10-01');
+                ->assertForbidden()->assertJsonPath('code', 'consent_required')->assertJsonPath('current_version', '2026-12-16');
         }
     }
 
@@ -337,10 +352,10 @@ class ConsentTest extends TestCase
 
         $this->assertSame(self::POLICY_AR, $url(), 'no language setting: Arabic');
 
-        \App\Models\NotificationPreference::query()->updateOrCreate(['user_id' => $this->client->id], ['locale' => 'en']);
+        NotificationPreference::query()->updateOrCreate(['user_id' => $this->client->id], ['locale' => 'en']);
         $this->assertSame('https://dashboard.example/en/privacy', $url());
 
-        \App\Models\NotificationPreference::query()->where('user_id', $this->client->id)->update(['locale' => 'ar']);
+        NotificationPreference::query()->where('user_id', $this->client->id)->update(['locale' => 'ar']);
         $this->assertSame(self::POLICY_AR, $url());
 
         // The same URL reaches the app inside the 403 too.
@@ -397,10 +412,10 @@ class ConsentTest extends TestCase
         $overview = fn () => $this->getJson('/api/v1/admin/overview', $this->auth($admin))->assertOk()->json('consent');
 
         $this->bootConsentConfigWith([]);
-        $this->assertSame(['version' => '2026-10-01', 'version_set' => false, 'policy_url' => null, 'policy_url_set' => false], $overview());
+        $this->assertSame(['version' => '2026-12-16', 'version_set' => false, 'policy_url' => null, 'policy_url_set' => false], $overview());
 
         $this->bootConsentConfigWith(['FRONTEND_URL' => 'https://dashboard.example']);
-        $this->assertSame(['version' => '2026-10-01', 'version_set' => false, 'policy_url' => 'https://dashboard.example/privacy', 'policy_url_set' => false], $overview());
+        $this->assertSame(['version' => '2026-12-16', 'version_set' => false, 'policy_url' => 'https://dashboard.example/privacy', 'policy_url_set' => false], $overview());
 
         $this->bootConsentConfigWith(['CONSENT_VERSION' => '2026-10-01', 'CONSENT_POLICY_URL' => 'https://dashboard.example/privacy']);
         $this->assertSame(['version' => '2026-10-01', 'version_set' => true, 'policy_url' => 'https://dashboard.example/privacy', 'policy_url_set' => true], $overview());

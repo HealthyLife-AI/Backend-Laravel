@@ -6,6 +6,8 @@ use App\Exceptions\Auth\InvalidRefreshTokenException;
 use App\Models\RefreshToken;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -28,6 +30,11 @@ use Illuminate\Support\Str;
  * rotates from the chain's live end instead of revoking. Reuse of a
  * token further back, or past the window, is unchanged: revoke
  * everything.
+ *
+ * BE-09: a retry inside the window is first answered with the very pair the
+ * rotation made (kept encrypted in the cache for the window only), so a
+ * burst of parallel refreshes neither grows the chain nor leaves the client
+ * holding a token a later response already rotated away.
  */
 class RefreshTokenService
 {
@@ -82,6 +89,10 @@ class RefreshTokenService
                 return ['ok' => false, 'revoke_user' => null];
             }
 
+            if ($existing->isRevoked() && ($served = $this->servedSuccessor($existing)) !== null) {
+                return ['ok' => true] + $served;
+            }
+
             if ($existing->isRevoked()) {
                 $frontier = $this->resolveGraceFrontier($existing);
 
@@ -99,6 +110,7 @@ class RefreshTokenService
                     'hops' => $frontier['hops'],
                 ]);
 
+                $presented = $existing;
                 $existing = $frontier['token'];
             }
 
@@ -109,12 +121,20 @@ class RefreshTokenService
                 'replaced_by_id' => $new->id,
             ])->save();
 
+            $this->rememberSuccessor($existing, $plain, $new);
+
+            if (isset($presented)) {
+                $this->rememberSuccessor($presented, $plain, $new);
+            }
+
             return ['ok' => true, 'plain' => $plain, 'model' => $new, 'user' => $existing->user];
         });
 
         if (! $outcome['ok']) {
             if ($outcome['revoke_user'] !== null) {
                 $this->revokeAllForUser($outcome['revoke_user']);
+                // BE-09: access tokens already issued stop working too, not only at JWT_TTL.
+                $outcome['revoke_user']->increment('session_version');
 
                 throw new InvalidRefreshTokenException(
                     'Refresh token was already used. All sessions have been revoked as a precaution.'
@@ -177,6 +197,46 @@ class RefreshTokenService
     }
 
     /**
+     * Keeps the pair a rotation produced for the grace window, encrypted with
+     * APP_KEY and keyed by the rotated token's hash (never the token itself).
+     */
+    private function rememberSuccessor(RefreshToken $rotated, string $plain, RefreshToken $successor): void
+    {
+        $grace = (int) config('jwt.refresh_grace_seconds');
+
+        if ($grace > 0) {
+            Cache::put('refresh-successor:'.$rotated->token_hash, Crypt::encryptString(json_encode(['id' => $successor->id, 'plain' => $plain])), $grace);
+        }
+    }
+
+    /**
+     * The pair a retry of $token is served: the one its rotation made, while the
+     * window lasts and that successor is still live. Null otherwise.
+     *
+     * @return array{plain: string, model: RefreshToken, user: User}|null
+     */
+    private function servedSuccessor(RefreshToken $token): ?array
+    {
+        $grace = (int) config('jwt.refresh_grace_seconds');
+        $cached = Cache::get('refresh-successor:'.$token->token_hash);
+
+        if ($grace <= 0 || $cached === null || $token->revoked_at === null || $token->revoked_at->diffInSeconds(now()) > $grace) {
+            return null;
+        }
+
+        $kept = json_decode(Crypt::decryptString($cached), true);
+        $successor = RefreshToken::query()->whereKey($kept['id'] ?? null)->lockForUpdate()->first();
+
+        if ($successor === null || ! $successor->isValid() || $successor->user_id !== $token->user_id) {
+            return null;
+        }
+
+        Log::info('Refresh grace: a retry was served the pair its rotation already made.', ['user_id' => $token->user_id, 'hops' => 0]);
+
+        return ['plain' => (string) $kept['plain'], 'model' => $successor, 'user' => $token->user];
+    }
+
+    /**
      * Revoke a single refresh token (used on single-session logout).
      */
     public function revoke(RefreshToken $token): void
@@ -206,11 +266,25 @@ class RefreshTokenService
      * Deleted rather than revoked: a stale device presenting a REVOKED token
      * looks like token theft to rotate() and would end every session again,
      * including the one just opened. A deleted token is a plain 401.
+     *
+     * BE-10: the push token is cleared too, so a lost or shared phone stops
+     * getting pushes; the app registers it again on its next start or sign-in.
+     * $keepPushToken is for the one caller whose own device stays signed in.
      */
-    public function endAllSessions(User $user): void
+    public function endAllSessions(User $user, bool $keepPushToken = false): void
     {
         $user->refreshTokens()->delete();
         $user->increment('session_version');
+
+        if (! $keepPushToken) {
+            $user->forceFill(['fcm_token' => null])->save();
+        }
+    }
+
+    /** Whether the user still holds any refresh token that can be used. */
+    public function hasOpenSession(User $user): bool
+    {
+        return $user->refreshTokens()->whereNull('revoked_at')->where('expires_at', '>', now())->exists();
     }
 
     public function findValidByPlainToken(string $plainToken): ?RefreshToken
