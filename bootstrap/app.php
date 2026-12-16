@@ -67,6 +67,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Phase 4, A5. Daily: removes the files of reports deleted more than 30 days ago.
         $schedule->command('reports:purge')->dailyAt('03:30')->timezone(config('scheduling.timezone'));
 
+        // BE-06. After the database backup: each medical report file not yet sent, encrypted with BACKUP_PASSPHRASE.
+        $schedule->command('reports:backup')->dailyAt('03:45')->timezone('Asia/Hebron')->withoutOverlapping(60)->onOneServer();
+
         // Phase 3, B3. 07:30 clinic time: the morning push for patients with an active plan.
         // X-01: every 15 minutes; the command picks the patients whose own clock just passed 07:30.
         $schedule->command('morning:send')->everyFifteenMinutes()->withoutOverlapping($bulkLockMinutes);
