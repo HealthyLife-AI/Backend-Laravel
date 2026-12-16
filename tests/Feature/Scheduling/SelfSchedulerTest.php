@@ -37,21 +37,24 @@ class SelfSchedulerTest extends TestCase
         return CarbonImmutable::parse('2026-09-23 10:00', 'Asia/Riyadh')->utc();
     }
 
-    public function test_every_job_is_overdue_on_a_fresh_system_except_reminders_outside_the_evening(): void
+    public function test_every_job_is_overdue_on_a_fresh_system(): void
     {
         $scheduler = app(SelfScheduler::class);
 
-        // 10:00 is still inside the morning message's three-hour catch-up window (slot 07:30).
-        $this->assertSame(['alerts', 'summaries', 'measurements', 'checkins', 'morning'], $scheduler->overdue($this->wednesdayMorning()));
+        // X-01: the patient pushes are due every quarter hour; the commands pick who, by local time.
+        $this->assertSame(['alerts', 'reminders', 'summaries', 'measurements', 'checkins', 'morning'], $scheduler->overdue($this->wednesdayMorning()));
     }
 
-    public function test_a_missed_morning_message_is_skipped_once_its_window_has_passed(): void
+    public function test_the_patient_pushes_are_due_every_quarter_hour(): void
     {
         $scheduler = app(SelfScheduler::class);
-        $late = CarbonImmutable::parse('2026-09-23 11:00', 'Asia/Riyadh')->utc();
+        $now = CarbonImmutable::parse('2026-09-23 11:07', 'UTC');
+        $this->travelTo($now);
+        $scheduler->markRan('morning');
 
-        $this->assertNotContains('morning', $scheduler->overdue($late));
-        $this->assertEquals(CarbonImmutable::parse('2026-09-23 04:30', 'UTC'), $scheduler->latestSlot('morning', $late));
+        $this->assertEquals(CarbonImmutable::parse('2026-09-23 11:00', 'UTC'), $scheduler->latestSlot('morning', $now));
+        $this->assertFalse($scheduler->isDue('morning', $now->addMinutes(7)));
+        $this->assertTrue($scheduler->isDue('morning', $now->addMinutes(8)));
     }
 
     public function test_slots_follow_the_clinic_timezone(): void
@@ -60,7 +63,6 @@ class SelfSchedulerTest extends TestCase
         $now = $this->wednesdayMorning();
 
         $this->assertEquals(CarbonImmutable::parse('2026-09-23 03:00', 'UTC'), $scheduler->latestSlot('alerts', $now));
-        $this->assertEquals(CarbonImmutable::parse('2026-09-22 17:00', 'UTC'), $scheduler->latestSlot('reminders', $now));
         $this->assertEquals(CarbonImmutable::parse('2026-09-21 04:00', 'UTC'), $scheduler->latestSlot('summaries', $now));
     }
 
@@ -73,14 +75,6 @@ class SelfSchedulerTest extends TestCase
         $this->assertFalse($scheduler->isDue('alerts', CarbonImmutable::now()->addHours(12)));
         // Thursday 06:00 Riyadh has passed.
         $this->assertTrue($scheduler->isDue('alerts', CarbonImmutable::parse('2026-09-24 06:05', 'Asia/Riyadh')->utc()));
-    }
-
-    public function test_missed_reminders_are_only_caught_up_the_same_evening(): void
-    {
-        $scheduler = app(SelfScheduler::class);
-
-        $this->assertTrue($scheduler->isDue('reminders', CarbonImmutable::parse('2026-09-23 21:30', 'Asia/Riyadh')->utc()));
-        $this->assertFalse($scheduler->isDue('reminders', CarbonImmutable::parse('2026-09-24 01:00', 'Asia/Riyadh')->utc()));
     }
 
     public function test_an_api_request_runs_overdue_jobs_with_no_cron(): void

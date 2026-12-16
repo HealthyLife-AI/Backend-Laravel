@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Account\AccountController;
+use App\Http\Controllers\Api\Account\NutritionistAccountController;
 use App\Http\Controllers\Api\Admin\AdminAiUsageController;
 use App\Http\Controllers\Api\Admin\AdminFoodController;
 use App\Http\Controllers\Api\Admin\AdminNutritionistController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\Api\Clients\ClientController;
 use App\Http\Controllers\Api\Clients\ClientFollowUpController;
 use App\Http\Controllers\Api\Clients\ClientInviteController;
 use App\Http\Controllers\Api\Clients\ClientPasswordResetController;
+use App\Http\Controllers\Api\Clients\ClientTimezoneController;
 use App\Http\Controllers\Api\Clients\DashboardController;
 use App\Http\Controllers\Api\Consent\ConsentController;
 use App\Http\Controllers\Api\FollowUp\ClientReviewController;
@@ -132,6 +134,9 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::delete('clients/{subscriber}', [ClientController::class, 'destroy'])->name('clients.destroy');
         Route::post('clients/{subscriber}/archive', [ClientFollowUpController::class, 'archive'])->name('clients.archive');
         Route::post('clients/{subscriber}/resume', [ClientFollowUpController::class, 'resume'])->name('clients.resume');
+        // X-01: the zone this patient's days are cut in, and the nutritionist's override.
+        Route::get('clients/{subscriber}/timezone', [ClientTimezoneController::class, 'show'])->name('clients.timezone.show');
+        Route::put('clients/{subscriber}/timezone', [ClientTimezoneController::class, 'update'])->middleware('follow-up')->name('clients.timezone.update');
 
         // Part A: a new generated password (and the username, if missing or changed),
         // shown once for the nutritionist to send on WhatsApp. Ends every session.
@@ -454,6 +459,11 @@ Route::prefix('v1')->name('api.')->group(function () {
     Route::middleware(['jwt', 'role:nutritionist'])->group(function () {
         Route::get('me/nutritionist-profile', [NutritionistProfileController::class, 'show'])->name('me.nutritionist-profile.show');
         Route::put('me/nutritionist-profile', [NutritionistProfileController::class, 'update'])->name('me.nutritionist-profile.update');
+
+        // FE-14: delete my own nutritionist account (password, or email for a Google account).
+        Route::delete('me/nutritionist-account', [NutritionistAccountController::class, 'destroy'])
+            ->middleware('throttle:account-deletion')
+            ->name('me.nutritionist-account.destroy');
     });
 
     // S4-03/S4-04 / FR-18, FR-19 / progress.view: plan-vs-actual and the

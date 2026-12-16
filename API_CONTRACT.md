@@ -595,6 +595,11 @@ to login":
 
 **422** — missing `refresh_token`.
 
+Parallel or retried refreshes with the same token within
+`JWT_REFRESH_GRACE_SECONDS` (30 s) all get the **same** new pair, so it does not
+matter which response the client stores (BE-09). Reuse outside that window
+also invalidates the access tokens already issued, not only the refresh tokens.
+
 ---
 
 ## `POST /auth/logout`
@@ -2160,9 +2165,13 @@ one would put a permission in the seeder that no document describes.
   "reply_hours": "الأحد–الخميس 9–5",
   "bio": "Ten years of practice.",
   "plan_tier": "basic",
+  "timezone": "Asia/Gaza",
   "updated_at": "2026-09-13T11:40:00+00:00"
 }
 ```
+
+`timezone` (X-01) is the clinic zone, an IANA name or `null` (then the server's
+`SCHEDULE_TIMEZONE`). It is stored on the user, not the profile row.
 
 The row is created on first access rather than at registration, so an
 account that never opens the profile screen carries no empty row, and every
@@ -2172,10 +2181,11 @@ the row is an implementation detail of reading it.
 
 ### `PUT /me/nutritionist-profile`
 
-Accepts `specialty`, `clinic_name`, `gender`, `whatsapp_number`, `reply_hours`, `bio` only.
+Accepts `specialty`, `clinic_name`, `gender`, `whatsapp_number`, `reply_hours`, `bio`, `timezone` only.
 
 | field | rules |
 |---|---|
+| `timezone` | optional IANA zone (`Asia/Kuwait`); `null` clears it; anything PHP doesn't know (`GMT+3`) is `422`. Omitted: left as it is |
 | `reply_hours` | optional free text, max 100 characters (e.g. «الأحد–الخميس 9–5»), not parsed; `null` clears it. Shown to patients |
 | `gender` | optional, `male` \| `female`; `null` clears it |
 | `whatsapp_number` | optional, **E.164**: a leading `+`, then 8–15 digits, the first not `0`, no spaces or dashes (`^\+[1-9]\d{7,14}$`); `null` clears it. Anything else is `422` |
@@ -2196,6 +2206,36 @@ left as it is.
 names live in PRD §8 "Open Decisions" and the PRD itself says they are
 worth re-examining. Allowed values are enforced at
 `NutritionistProfile::TIERS`, where changing them costs no migration.
+
+### `GET /clients/{id}/timezone` · `PUT /clients/{id}/timezone`
+
+X-01: the zone this patient's days are cut in ("today", day views, adherence).
+Nutritionist only; another nutritionist's patient is `404`; `PUT` is refused
+with `follow_up_ended` for an archived patient.
+
+```json
+{ "timezone": null, "phone_timezone": "Asia/Aden", "clinic_timezone": "Asia/Gaza", "effective_timezone": "Asia/Aden" }
+```
+
+`effective_timezone` is the first set of: `timezone` (the nutritionist's
+override for this patient), `phone_timezone` (sent by the app with the
+notification preferences), `clinic_timezone`, then `SCHEDULE_TIMEZONE`.
+`PUT` takes `{ "timezone": "Asia/Kuwait" }` or `{ "timezone": null }` to clear
+the override (the field is required; an unknown zone is `422`).
+
+### `DELETE /me/nutritionist-account`
+
+FE-14. Role `nutritionist`, rate-limited (`account-deletion`). Deletes the
+caller's own account and everything that is hers (profile, sessions,
+appointments, templates, notices). Body: `{ "password": "..." }`; an account
+created by Google sign-in may send `{ "confirm_email": "her@email" }` instead
+(case-insensitive).
+
+- **204**: deleted; every token stops working.
+- **422** on `password`: neither confirmation matched.
+- **409** `{ "code": "nutritionist_has_patients", "patients": 3 }`: she still
+  has patients (active or archived). Nothing is deleted; she deletes them first.
+- **409** `{ "code": "admin_account" }`: admins are not deleted this way.
 
 ### `GET /me/nutritionist`
 
@@ -2382,6 +2422,12 @@ the PRD matrix has no "register my own device" entry, same reasoning as
 the nutritionist-profile endpoint's `role:nutritionist` gate.
 
 **204** on success, no body.
+
+The server also clears the token when sessions end (BE-10): a nutritionist's
+credential reset, a password reset by email, a sign-in link being used,
+archiving the patient, and `POST /auth/logout` of the user's last open
+session. `PUT /me/password` keeps it (that device stays signed in). The app
+sends the token again on every start and sign-in, as it already does.
 
 ### Daily reminder job — `notifications:send-log-reminders`
 
@@ -2604,7 +2650,7 @@ AI draft: uses only approved data. Foods whose `allergens` intersect the patient
 
 Nutritionist (`clients.manage`):
 
-- `GET|PUT /me/availability` `{windows: [{weekday (0 = Sunday), start, end}], days_off: [Y-m-d], meeting_link?}`. Times in `SCHEDULE_TIMEZONE`, on 15-minute boundaries (`422` otherwise; `window_invalid` if end ≤ start).
+- `GET|PUT /me/availability` `{windows: [{weekday (0 = Sunday), start, end}], days_off: [Y-m-d], meeting_link?}`. Times in the nutritionist's **clinic zone** (X-01: her `timezone` on `/me/nutritionist-profile`, else `SCHEDULE_TIMEZONE`), returned as `timezone` on availability, every slots response, and in the offset of each appointment's `starts_at`/`ends_at`; on 15-minute boundaries (`422` otherwise; `window_invalid` if end ≤ start).
 - `GET /appointments?from&to` (default the next 14 days), each with `patient {id, name, code}`.
 - `GET /appointments?subscriber_id=` — one patient's appointments; a patient of another nutritionist simply matches nothing (empty list).
 - `GET /clients/{id}/appointments/slots?type=` — free times to book a **new** appointment with this patient: the nutritionist's own calendar, **no 12-hour lead**. Same shape as `GET /me/appointments/slots`.

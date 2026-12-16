@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Alerts\AlertSeverity;
 use App\Services\Notifications\NotificationService;
 use App\Support\ClinicDay;
+use Carbon\CarbonImmutable;
 
 /**
  * Phase 2, A: the periodic check-in lifecycle.
@@ -37,7 +38,7 @@ class CheckinService
      */
     public function configure(Subscriber $subscriber, ?int $intervalDays, ?string $nextDueOn, ?User $by): SubscriberCheckinSetting
     {
-        $today = ClinicDay::today()->toDateString();
+        $today = ClinicDay::today(ClinicDay::zoneFor($subscriber))->toDateString();
 
         $setting = SubscriberCheckinSetting::query()->updateOrCreate(
             ['subscriber_id' => $subscriber->id],
@@ -63,9 +64,10 @@ class CheckinService
      *
      * @return PatientCheckin|null the one just opened
      */
-    public function openIfDue(Subscriber $subscriber, SubscriberCheckinSetting $setting): ?PatientCheckin
+    public function openIfDue(Subscriber $subscriber, SubscriberCheckinSetting $setting, ?string $localToday = null): ?PatientCheckin
     {
-        $today = ClinicDay::today();
+        // X-01: the patient's own today (the 09:00 job passes the date it is running for).
+        $today = $localToday !== null ? CarbonImmutable::parse($localToday) : ClinicDay::today(ClinicDay::zoneFor($subscriber));
 
         if ($setting->interval_days === null || $setting->next_due_on === null || $setting->next_due_on->toDateString() > $today->toDateString()) {
             return null;

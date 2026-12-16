@@ -299,13 +299,13 @@ class MeasurementScheduleTest extends TestCase
         $this->assertNotNull($second->fresh()->resolved_at);
     }
 
-    public function test_it_is_scheduled_at_nine_clinic_time_and_self_triggers(): void
+    /** X-01: every 15 minutes; the command acts from 09:00 on each patient's own clock. */
+    public function test_it_runs_every_quarter_hour_and_self_triggers(): void
     {
         $event = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())->first(fn ($e) => str_contains($e->command, 'measurements:remind'));
 
         $this->assertNotNull($event);
-        $this->assertSame('0 9 * * *', $event->expression);
-        $this->assertSame(config('scheduling.timezone'), (string) $event->timezone);
+        $this->assertSame('*/15 * * * *', $event->expression);
         $this->assertSame('measurements:remind', \App\Services\Scheduling\SelfScheduler::TASKS['measurements']);
     }
 
