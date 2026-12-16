@@ -97,9 +97,9 @@ class MealLog extends Model
         $query->whereIn($query->qualifyColumn('log_kind'), self::ON_PLAN_KINDS);
     }
 
-    public function scopeLoggedBetween(Builder $query, string $from, string $to): void
+    public function scopeLoggedBetween(Builder $query, string $from, string $to, ?string $zone = null): void
     {
-        // C: the clinic's days (SCHEDULE_TIMEZONE), converted to the UTC the timestamps are stored in.
-        $query->whereBetween('logged_at', [ClinicDay::startUtc($from), ClinicDay::endUtc($to)]);
+        // C: local days (the patient's zone when given, else SCHEDULE_TIMEZONE), converted to the UTC the timestamps are stored in.
+        $query->whereBetween('logged_at', [ClinicDay::startUtc($from, $zone), ClinicDay::endUtc($to, $zone)]);
     }
 }

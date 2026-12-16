@@ -47,7 +47,7 @@ class TodaySummary
      */
     public function for(Subscriber $subscriber, ?CarbonImmutable $date = null): array
     {
-        $date ??= ClinicDay::today();
+        $date ??= ClinicDay::today(ClinicDay::zoneFor($subscriber));
         $plan = $this->activePlan($subscriber, $date);
 
         $summary = [
@@ -68,7 +68,8 @@ class TodaySummary
     /** The patient's active plan, once it has taken effect (not one that starts later). */
     public function activePlan(Subscriber $subscriber, ?CarbonImmutable $date = null): ?MealPlan
     {
-        $date ??= ClinicDay::today();
+        $zone = ClinicDay::zoneFor($subscriber);
+        $date ??= ClinicDay::today($zone);
 
         /** @var MealPlan|null $plan */
         $plan = $subscriber->mealPlans()->where('status', 'active')->with(['meals', 'activities'])->first();
@@ -77,7 +78,7 @@ class TodaySummary
             return null;
         }
 
-        $start = $plan->start_date?->toDateString() ?? ClinicDay::ymdOf($plan->activated_at ?? $plan->created_at);
+        $start = $plan->start_date?->toDateString() ?? ClinicDay::ymdOf($plan->activated_at ?? $plan->created_at, $zone);
 
         return $start > $date->toDateString() ? null : $plan;
     }
@@ -137,11 +138,13 @@ class TodaySummary
             $reminders[] = ['type' => 'quick_request', 'text_ar' => 'وصلك رد من أخصائيتك على طلبك.'];
         }
 
+        // X-01: "today at 18:00" on the patient's own clock.
+        $zone = ClinicDay::zoneFor($subscriber);
         $appointment = Appointment::query()->where('subscriber_id', $subscriber->id)->where('status', 'booked')
-            ->whereBetween('starts_at', [ClinicDay::startUtc($today), ClinicDay::endUtc($today)])
+            ->whereBetween('starts_at', [ClinicDay::startUtc($today, $zone), ClinicDay::endUtc($today, $zone)])
             ->orderBy('starts_at')->first();
         if ($appointment !== null) {
-            $time = $appointment->starts_at->setTimezone(ClinicDay::timezone())->format('H:i');
+            $time = $appointment->starts_at->setTimezone($zone)->format('H:i');
             $reminders[] = ['type' => 'appointment', 'text_ar' => "عندك موعد مع أخصائيتك اليوم الساعة {$time}."];
         }
 

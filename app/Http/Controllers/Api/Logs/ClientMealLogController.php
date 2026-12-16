@@ -36,7 +36,9 @@ class ClientMealLogController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d', 'required_with:from', 'after_or_equal:from'],
         ]);
 
-        $to = isset($data['to']) ? CarbonImmutable::parse($data['to']) : CarbonImmutable::parse(ClinicDay::today()->toDateString());
+        // X-01: the patient's own days, not the server's.
+        $zone = ClinicDay::zoneFor($subscriber);
+        $to = isset($data['to']) ? CarbonImmutable::parse($data['to']) : CarbonImmutable::parse(ClinicDay::today($zone)->toDateString());
         $from = isset($data['from']) ? CarbonImmutable::parse($data['from']) : $to->subDays(self::DEFAULT_DAYS - 1);
 
         if ($from->diffInDays($to) + 1 > self::MAX_DAYS) {
@@ -50,12 +52,12 @@ class ClientMealLogController extends Controller
         }
 
         $logs = $subscriber->mealLogs()
-            ->loggedBetween($from->toDateString(), $to->toDateString())
+            ->loggedBetween($from->toDateString(), $to->toDateString(), $zone)
             ->with('food')
             ->reorder('logged_at')
             ->orderBy('id')
             ->get()
-            ->groupBy(fn (MealLog $log) => ClinicDay::ymdOf($log->logged_at));
+            ->groupBy(fn (MealLog $log) => ClinicDay::ymdOf($log->logged_at, $zone));
 
         $totals = collect($this->adherence->dailyCalories($subscriber, $from->toDateString(), $to->toDateString()))->keyBy('date');
 
