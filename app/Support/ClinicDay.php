@@ -50,6 +50,19 @@ final class ClinicDay
         return self::timezone();
     }
 
+    /**
+     * The nutritionist's clinic zone (X-01): availability, slots and appointment times are in
+     * it. Her saved zone, else SCHEDULE_TIMEZONE.
+     */
+    public static function clinicZone(User|int|null $nutritionist): string
+    {
+        $zone = $nutritionist instanceof User
+            ? $nutritionist->timezone
+            : ($nutritionist === null ? null : User::query()->whereKey($nutritionist)->value('timezone'));
+
+        return self::isZone($zone) ? $zone : self::timezone();
+    }
+
     public static function isZone(?string $zone): bool
     {
         if ($zone === null || $zone === '') {

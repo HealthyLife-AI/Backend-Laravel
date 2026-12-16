@@ -2650,7 +2650,7 @@ AI draft: uses only approved data. Foods whose `allergens` intersect the patient
 
 Nutritionist (`clients.manage`):
 
-- `GET|PUT /me/availability` `{windows: [{weekday (0 = Sunday), start, end}], days_off: [Y-m-d], meeting_link?}`. Times in `SCHEDULE_TIMEZONE`, on 15-minute boundaries (`422` otherwise; `window_invalid` if end ≤ start).
+- `GET|PUT /me/availability` `{windows: [{weekday (0 = Sunday), start, end}], days_off: [Y-m-d], meeting_link?}`. Times in the nutritionist's **clinic zone** (X-01: her `timezone` on `/me/nutritionist-profile`, else `SCHEDULE_TIMEZONE`), returned as `timezone` on availability, every slots response, and in the offset of each appointment's `starts_at`/`ends_at`; on 15-minute boundaries (`422` otherwise; `window_invalid` if end ≤ start).
 - `GET /appointments?from&to` (default the next 14 days), each with `patient {id, name, code}`.
 - `GET /appointments?subscriber_id=` — one patient's appointments; a patient of another nutritionist simply matches nothing (empty list).
 - `GET /clients/{id}/appointments/slots?type=` — free times to book a **new** appointment with this patient: the nutritionist's own calendar, **no 12-hour lead**. Same shape as `GET /me/appointments/slots`.

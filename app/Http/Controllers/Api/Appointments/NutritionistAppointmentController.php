@@ -9,6 +9,7 @@ use App\Models\Appointment;
 use App\Models\NutritionistAvailability;
 use App\Models\Subscriber;
 use App\Services\Appointments\AppointmentService;
+use App\Support\ClinicDay;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -73,7 +74,7 @@ class NutritionistAppointmentController extends Controller
             // simply matches nothing: an empty list, never a 403.
             'subscriber_id' => ['nullable', 'integer'],
         ]);
-        $tz = (string) config('scheduling.timezone');
+        $tz = ClinicDay::clinicZone(Auth::user());
         $from = CarbonImmutable::parse($data['from'] ?? 'today', $tz)->startOfDay();
         $to = CarbonImmutable::parse($data['to'] ?? $from->addDays(13)->toDateString(), $tz)->endOfDay();
 
@@ -100,7 +101,7 @@ class NutritionistAppointmentController extends Controller
         return response()->json([
             'type' => $type,
             'duration_minutes' => Appointment::DURATIONS[$type],
-            'timezone' => config('scheduling.timezone'),
+            'timezone' => ClinicDay::clinicZone(Auth::user()),
             'video_available' => filled($nutritionist->nutritionistProfile?->meeting_link),
             'days' => collect($this->appointments->slots($nutritionist, $type, applyLead: false))
                 ->map(fn ($times, $date) => ['date' => $date, 'times' => $times])->values(),
@@ -138,7 +139,7 @@ class NutritionistAppointmentController extends Controller
         return response()->json([
             'type' => $appointment->type,
             'duration_minutes' => Appointment::DURATIONS[$appointment->type],
-            'timezone' => config('scheduling.timezone'),
+            'timezone' => ClinicDay::clinicZone(Auth::user()),
             'video_available' => filled($nutritionist->nutritionistProfile?->meeting_link),
             'days' => collect($this->appointments->slots($nutritionist, $appointment->type, $appointment->id, applyLead: false))
                 ->map(fn ($times, $date) => ['date' => $date, 'times' => $times])->values(),
@@ -180,7 +181,7 @@ class NutritionistAppointmentController extends Controller
         $id = Auth::id();
 
         return [
-            'timezone' => config('scheduling.timezone'),
+            'timezone' => ClinicDay::clinicZone(Auth::user()),
             'windows' => NutritionistAvailability::query()->where('nutritionist_id', $id)->orderBy('weekday')->orderBy('start_time')->get()
                 ->map(fn ($w) => ['weekday' => $w->weekday, 'start' => $w->start_time, 'end' => $w->end_time])->values(),
             'days_off' => DB::table('nutritionist_days_off')->where('nutritionist_id', $id)->orderBy('date')->pluck('date')->map(fn ($d) => substr((string) $d, 0, 10))->values(),
