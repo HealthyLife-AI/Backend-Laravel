@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Food;
+use App\Support\Kitchen;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Auth;
@@ -44,6 +45,8 @@ class FoodResource extends JsonResource
             // with the regional rows listed beside it, so editing it never copies an override into it.
             'cost_tier' => $isAdmin ? $this->getAttribute('cost_tier') : $this->costTier(),
             'prep_level' => $this->prep_level,
+            // «مطبخي»: in the viewer's (or their nutritionist's) kitchen. Additive.
+            'in_kitchen' => Kitchen::has(Auth::user(), $this->id),
             // fix/ai-draft-meal-slots: null = any slot, [] = never drafted, [...] = only those slots.
             'meal_slots' => $this->meal_slots,
             $this->mergeWhen($isAdmin && $this->relationLoaded('allRegionalCosts'), fn () => [

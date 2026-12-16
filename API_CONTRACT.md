@@ -1049,12 +1049,19 @@ patient, and they are never marked late. Missing `weight_kg` is `422`. **201 Cre
 FR-25. Requires only `Authorization: Bearer <access_token>` — any authenticated
 role, no specific permission (it's read-only reference data, not client data).
 
+### `GET /foods/kitchen` · `PUT /foods/{id}/kitchen` · `DELETE /foods/{id}/kitchen`
+
+«مطبخي»: the foods a nutritionist has starred (`foods.suggest` permission, so not a patient: `403`). `GET` is a paginated list of her approved kitchen foods, most recently starred first. `PUT` stars a food (idempotent; only an approved food, else `404`) and `DELETE` unstars it; both return `{ "food_id": 7801, "in_kitchen": true }` (`false` after `DELETE`). A kitchen is private to its nutritionist: nobody else's search is ranked by it.
+
 ### `GET /foods/search`
 
 | Query param | Values |
 |---|---|
 | `q` | required, 2–255 chars — a **substring** match on either name, ranked: the term as a whole word first, then names starting with it, then words starting with it, then anywhere. A search word ending in `ه` or `ا` also matches the other ending (`تونة` finds `تونا`) |
 | `per_page` | 1–50, default 20 |
+| `kitchen` | optional boolean: only the foods in the nutritionist's kitchen («مطبخي») — hers, or for a patient their nutritionist's |
+
+A food in the viewer's kitchen (hers, or her patient's nutritionist's) is listed before every other food; relevance orders each group. Every food carries `in_kitchen` (boolean, additive).
 
 Searches both `name_en` and `name_ar` as a substring, best matches first
 (`"salmon"` lists "Fish, salmon, …" before "Salmonberries"; `"حمص"` matches

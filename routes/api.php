@@ -512,6 +512,10 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::get('foods/mine', [FoodController::class, 'mine'])->name('foods.mine');
         // The nutritionist's cost tier for a food in their OWN country (never a country from the request).
         Route::put('foods/{food}/cost', [FoodController::class, 'setCost'])->whereNumber('food')->name('foods.cost');
+        // «مطبخي»: the foods she has starred.
+        Route::get('foods/kitchen', [FoodController::class, 'kitchen'])->name('foods.kitchen');
+        Route::put('foods/{food}/kitchen', [FoodController::class, 'addToKitchen'])->whereNumber('food')->name('foods.kitchen.add');
+        Route::delete('foods/{food}/kitchen', [FoodController::class, 'removeFromKitchen'])->whereNumber('food')->name('foods.kitchen.remove');
     });
 
     Route::middleware(['jwt', 'permission:foods.approve'])->group(function () {
