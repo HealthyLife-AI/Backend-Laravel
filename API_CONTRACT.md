@@ -2378,6 +2378,12 @@ the nutritionist-profile endpoint's `role:nutritionist` gate.
 
 **204** on success, no body.
 
+The server also clears the token when sessions end (BE-10): a nutritionist's
+credential reset, a password reset by email, a sign-in link being used,
+archiving the patient, and `POST /auth/logout` of the user's last open
+session. `PUT /me/password` keeps it (that device stays signed in). The app
+sends the token again on every start and sign-in, as it already does.
+
 ### Daily reminder job — `notifications:send-log-reminders`
 
 Scheduled at 20:00. Pushes to every **active** client who:
