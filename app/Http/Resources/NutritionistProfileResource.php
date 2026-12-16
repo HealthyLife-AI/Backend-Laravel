@@ -27,6 +27,8 @@ class NutritionistProfileResource extends JsonResource
             // Readable but not writable (see UpdateNutritionistProfileRequest):
             // the dashboard shows the current tier, billing sets it.
             'plan_tier' => $this->plan_tier,
+            // X-01: the clinic zone; null means SCHEDULE_TIMEZONE.
+            'timezone' => $this->user?->timezone,
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
     }
