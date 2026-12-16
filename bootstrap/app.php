@@ -52,10 +52,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Phase 1, B4. 09:00 clinic time: measurement reminders on the due date
         // and the 3-days-overdue alert.
-        $schedule->command('measurements:remind')->dailyAt('09:00')->timezone(config('scheduling.timezone'))->withoutOverlapping($bulkLockMinutes);
+        // X-01: every 15 minutes; from 09:00 on each patient's own clock.
+        $schedule->command('measurements:remind')->everyFifteenMinutes()->withoutOverlapping($bulkLockMinutes);
 
         // Phase 2, A4. 09:00 clinic time: opens due periodic check-ins and expires old ones.
-        $schedule->command('checkins:open')->dailyAt('09:00')->timezone(config('scheduling.timezone'))->withoutOverlapping($bulkLockMinutes);
+        $schedule->command('checkins:open')->everyFifteenMinutes()->withoutOverlapping($bulkLockMinutes);
 
         // Daily: AI usage rows older than 13 months.
         $schedule->command('ai-usage:prune')->dailyAt('04:00')->timezone(config('scheduling.timezone'));

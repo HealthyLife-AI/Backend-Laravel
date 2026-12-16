@@ -35,7 +35,7 @@ use Illuminate\Support\Facades\Cache;
 class SelfScheduler
 {
     /** Tasks that run every 15 minutes; the command itself decides, per patient's zone, who is due. */
-    public const QUARTER_HOURLY = ['reminders', 'morning'];
+    public const QUARTER_HOURLY = ['reminders', 'morning', 'measurements', 'checkins'];
 
     /** @var array<string, string> task key => artisan command */
     public const TASKS = [
@@ -115,7 +115,6 @@ class SelfScheduler
         $slot = match ($task) {
             'alerts' => $local->setTime(6, 0),
             'summaries' => $local->startOfWeek(CarbonImmutable::MONDAY)->setTime(7, 0),
-            'measurements', 'checkins' => $local->setTime(9, 0),
         };
 
         if ($slot->greaterThan($local)) {

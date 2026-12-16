@@ -31,13 +31,14 @@ class MeasurementScheduleService
      */
     public function set(Subscriber $subscriber, int $intervalDays, ?string $nextDueOn, ?User $by): SubscriberMeasurementSchedule
     {
-        $today = ClinicDay::today();
+        $zone = ClinicDay::zoneFor($subscriber);
+        $today = ClinicDay::today($zone);
 
         $schedule = SubscriberMeasurementSchedule::query()->updateOrCreate(
             ['subscriber_id' => $subscriber->id],
             [
                 'interval_days' => $intervalDays,
-                'next_due_on' => $nextDueOn !== null ? ClinicDay::date($nextDueOn)->toDateString() : $today->addDays($intervalDays)->toDateString(),
+                'next_due_on' => $nextDueOn !== null ? ClinicDay::date($nextDueOn, $zone)->toDateString() : $today->addDays($intervalDays)->toDateString(),
                 // A new date is a new reminder.
                 'last_reminded_on' => null,
                 'updated_by' => $by?->id,
@@ -83,12 +84,13 @@ class MeasurementScheduleService
         ])->save();
     }
 
-    /** Whole days past the due date (0 when not yet due). */
+    /** Whole days past the due date (0 when not yet due), counted in the patient's own days (X-01). */
     public function daysOverdue(SubscriberMeasurementSchedule $schedule): int
     {
-        $due = ClinicDay::date($schedule->next_due_on->toDateString());
+        $zone = $schedule->subscriber !== null ? ClinicDay::zoneFor($schedule->subscriber) : null;
+        $due = ClinicDay::date($schedule->next_due_on->toDateString(), $zone);
 
-        return max(0, (int) $due->diffInDays(ClinicDay::today(), false));
+        return max(0, (int) $due->diffInDays(ClinicDay::today($zone), false));
     }
 
     public function isOverdue(SubscriberMeasurementSchedule $schedule): bool
