@@ -65,6 +65,24 @@ final class ClinicDay
         }
     }
 
+    /**
+     * X-01 jobs: the local date whose slot ("20:00") the zone's clock has passed less than
+     * $windowMinutes ago, or null outside that window. A job running every 15 minutes sends
+     * to a patient when this returns a date it hasn't sent for yet.
+     */
+    public static function slotDate(string $zone, string $time, int $windowMinutes, ?CarbonImmutable $now = null): ?string
+    {
+        $local = ($now ?? CarbonImmutable::now())->setTimezone($zone);
+        [$hour, $minute] = array_map('intval', explode(':', $time));
+        $slot = $local->setTime($hour, $minute);
+
+        if ($slot->greaterThan($local)) {
+            $slot = $slot->subDay();
+        }
+
+        return $local->lessThan($slot->addMinutes($windowMinutes)) ? $slot->toDateString() : null;
+    }
+
     /** Start of today in the given zone (default: the clinic's). */
     public static function today(?string $zone = null): CarbonImmutable
     {
