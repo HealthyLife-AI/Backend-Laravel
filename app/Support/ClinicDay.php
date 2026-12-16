@@ -2,14 +2,23 @@
 
 namespace App\Support;
 
+use App\Models\NotificationPreference;
+use App\Models\Subscriber;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use DateTimeZone;
+use Throwable;
 
 /**
  * "Days" as the clinic and its patients live them: in SCHEDULE_TIMEZONE
  * (scheduling.timezone), not UTC. A meal at 01:30 Gaza time belongs to that
  * local day, although its UTC date is still the day before. Timestamps stay
  * stored in UTC (app.timezone); only the day boundaries move.
+ *
+ * X-01: every helper takes an optional zone. A call that concerns one patient
+ * passes zoneFor($subscriber), so a Gaza and a Yemen patient each get their own
+ * day; a call without one keeps the SCHEDULE_TIMEZONE behaviour.
  */
 final class ClinicDay
 {
@@ -18,33 +27,71 @@ final class ClinicDay
         return (string) config('scheduling.timezone');
     }
 
-    /** Start of today in the clinic's timezone. */
-    public static function today(): CarbonImmutable
+    /**
+     * The zone a patient's day is cut in: the nutritionist's override for this patient,
+     * else the patient's phone zone (sent with the notification preferences), else the
+     * clinic zone of the nutritionist, else SCHEDULE_TIMEZONE. A name PHP doesn't know
+     * is skipped.
+     */
+    public static function zoneFor(Subscriber $subscriber): string
     {
-        return CarbonImmutable::now(self::timezone())->startOfDay();
+        $candidates = [
+            $subscriber->timezone,
+            NotificationPreference::query()->where('user_id', $subscriber->user_id)->value('timezone'),
+            User::query()->whereKey($subscriber->nutritionist_id)->value('timezone'),
+        ];
+
+        foreach ($candidates as $zone) {
+            if (self::isZone($zone)) {
+                return $zone;
+            }
+        }
+
+        return self::timezone();
     }
 
-    /** A Y-m-d read as that clinic-local day (start of day, clinic timezone). */
-    public static function date(string $ymd): CarbonImmutable
+    public static function isZone(?string $zone): bool
     {
-        return CarbonImmutable::parse($ymd, self::timezone())->startOfDay();
+        if ($zone === null || $zone === '') {
+            return false;
+        }
+
+        try {
+            new DateTimeZone($zone);
+
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
-    /** The clinic-local Y-m-d of a stored timestamp. */
-    public static function ymdOf(CarbonInterface|string $at): string
+    /** Start of today in the given zone (default: the clinic's). */
+    public static function today(?string $zone = null): CarbonImmutable
     {
-        return CarbonImmutable::parse($at, config('app.timezone'))->setTimezone(self::timezone())->toDateString();
+        return CarbonImmutable::now($zone ?? self::timezone())->startOfDay();
     }
 
-    /** Start of the clinic day $ymd, as a UTC (app timezone) string for queries on stored timestamps. */
-    public static function startUtc(string $ymd): string
+    /** A Y-m-d read as that local day (start of day, in the given zone). */
+    public static function date(string $ymd, ?string $zone = null): CarbonImmutable
     {
-        return self::date($ymd)->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s');
+        return CarbonImmutable::parse($ymd, $zone ?? self::timezone())->startOfDay();
     }
 
-    /** Last second of the clinic day $ymd, as a UTC (app timezone) string. */
-    public static function endUtc(string $ymd): string
+    /** The local Y-m-d of a stored timestamp. */
+    public static function ymdOf(CarbonInterface|string $at, ?string $zone = null): string
     {
-        return self::date($ymd)->addDay()->subSecond()->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s');
+        return CarbonImmutable::parse($at, config('app.timezone'))->setTimezone($zone ?? self::timezone())->toDateString();
+    }
+
+    /** Start of the local day $ymd, as a UTC (app timezone) string for queries on stored timestamps. */
+    public static function startUtc(string $ymd, ?string $zone = null): string
+    {
+        return self::date($ymd, $zone)->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s');
+    }
+
+    /** Last second of the local day $ymd, as a UTC (app timezone) string. */
+    public static function endUtc(string $ymd, ?string $zone = null): string
+    {
+        return self::date($ymd, $zone)->addDay()->subSecond()->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s');
     }
 }
