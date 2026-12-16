@@ -97,6 +97,37 @@ class OwnProgressTest extends TestCase
         $this->getJson('/api/v1/me/progress?from='.now()->toDateString(), $this->bearerFor($this->client))->assertUnprocessable();
     }
 
+    public function test_weight_start_is_the_first_reading_ever_even_outside_the_window(): void
+    {
+        $this->subscriber->bodyCompositionReadings()->create(['recorded_at' => '2025-06-01', 'source' => 'clinic-analyser', 'weight_kg' => 91.4]);
+        $query = '?from='.now()->subDays(30)->toDateString().'&to='.now()->toDateString();
+
+        $progress = $this->getJson("/api/v1/me/progress{$query}", $this->bearerFor($this->client))->assertOk();
+
+        $this->assertSame(['recorded_at' => '2025-06-01', 'weight_kg' => 91.4], $progress->json('weight_start'));
+        $this->assertCount(2, $progress->json('weight_trend'));
+    }
+
+    public function test_weight_start_takes_the_earlier_entry_when_two_share_the_first_day(): void
+    {
+        $this->subscriber->bodyCompositionReadings()->create(['recorded_at' => '2025-06-01', 'source' => 'clinic-analyser', 'weight_kg' => 91.4]);
+        $this->subscriber->bodyCompositionReadings()->create(['recorded_at' => '2025-06-01', 'source' => 'self-reported', 'weight_kg' => 90]);
+
+        $progress = $this->getJson('/api/v1/me/progress', $this->bearerFor($this->client))->assertOk();
+
+        $this->assertSame(91.4, $progress->json('weight_start.weight_kg'));
+    }
+
+    public function test_weight_start_is_null_without_any_reading(): void
+    {
+        [$newcomer] = $this->makePatient();
+
+        $progress = $this->getJson('/api/v1/me/progress', $this->bearerFor($newcomer))->assertOk();
+
+        $this->assertArrayHasKey('weight_start', $progress->json());
+        $this->assertNull($progress->json('weight_start'));
+    }
+
     public function test_it_only_ever_shows_the_callers_own_data(): void
     {
         [$other, $otherSubscriber] = $this->makePatient();
