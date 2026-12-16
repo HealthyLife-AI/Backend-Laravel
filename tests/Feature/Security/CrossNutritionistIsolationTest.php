@@ -86,6 +86,17 @@ class CrossNutritionistIsolationTest extends TestCase
         ], $this->asB())->assertNotFound();
     }
 
+    public function test_a_private_food_of_a_is_not_found_by_b_and_cannot_be_planned_by_b(): void
+    {
+        $food = Food::factory()->create(['name_en' => 'Zed secret', 'is_private' => true, 'submitted_by' => $this->nutritionistA->id]);
+        $subscriberB = Subscriber::factory()->active()->create(['nutritionist_id' => $this->nutritionistB->id]);
+
+        $this->assertSame([], $this->getJson('/api/v1/foods/search?q=Zed', $this->asB())->assertOk()->json('data'));
+        $this->postJson("/api/v1/clients/{$subscriberB->id}/meal-plans", [
+            'meals' => [['name' => 'breakfast', 'items' => [['food_id' => $food->id, 'quantity_grams' => 100]]]],
+        ], $this->asB())->assertUnprocessable();
+    }
+
     public function test_meal_plan_index(): void
     {
         $this->getJson("/api/v1/clients/{$this->subscriberA->id}/meal-plans", $this->asB())->assertNotFound();

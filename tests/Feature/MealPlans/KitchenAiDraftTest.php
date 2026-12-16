@@ -160,4 +160,19 @@ class KitchenAiDraftTest extends TestCase
         // Hers is empty: every slot is short and says so; the catalogue fills them.
         $this->assertEqualsCanonicalizing(['breakfast', 'snack', 'lunch', 'dinner'], $response->json('kitchen.short_slots'));
     }
+
+    public function test_her_private_food_joins_only_a_kitchen_draft_never_the_default_one(): void
+    {
+        $private = $this->food('Zed private', null, ['is_private' => true, 'submitted_by' => $this->nutritionist->id]);
+        $mine = collect(range(1, 3))->map(fn ($i) => $this->food("Zed mine {$i}"));
+        $this->kitchen($private, ...$mine);
+        $this->food('Zed catalogue 1');
+
+        $this->draft();
+        $this->assertNotContains($private->id, $this->usedFoodIds(), 'the default draft is public foods only');
+
+        MealItem::query()->delete();
+        $this->draft(['only_kitchen' => true]);
+        $this->assertContains($private->id, $this->usedFoodIds());
+    }
 }

@@ -71,6 +71,29 @@ class FoodController extends Controller
         return (new FoodResource($food))->response()->setStatusCode(201);
     }
 
+    /**
+     * "Add my food": approved at once, private to her and her patients, and in her kitchen. The suggestion for the
+     * shared catalogue (store) keeps the admin review. The allergen tagger runs on create; a food it cannot place
+     * stays unverified (null), never an empty list.
+     */
+    public function storePrivate(SubmitFoodRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $user = $request->user();
+
+        $food = Food::create([
+            ...Arr::except($validated, ['glycemic_index', 'sodium_mg_per_100g', 'nutrition_review_source', 'cost_tier']),
+            'source' => 'nutritionist',
+            'status' => 'approved',
+            'is_private' => true,
+            'submitted_by' => $user->id,
+        ]);
+
+        KitchenFood::query()->firstOrCreate(['nutritionist_id' => $user->id, 'food_id' => $food->id]);
+
+        return (new FoodResource($food))->response()->setStatusCode(201);
+    }
+
     /** Her kitchen («مطبخي»), most recently starred first. */
     public function kitchen(Request $request): AnonymousResourceCollection
     {
@@ -87,6 +110,7 @@ class FoodController extends Controller
     public function addToKitchen(Request $request, Food $food): JsonResponse
     {
         abort_unless($food->status === 'approved', 404);
+        abort_if($food->is_private && $food->submitted_by !== $request->user()->id, 404);
 
         KitchenFood::query()->firstOrCreate(['nutritionist_id' => $request->user()->id, 'food_id' => $food->id]);
 
@@ -136,6 +160,7 @@ class FoodController extends Controller
     {
         $foods = Food::query()
             ->where('status', 'pending')
+            ->public()
             ->with(['nutritionReviewer', 'allRegionalCosts.setter'])
             ->latest()
             ->paginate(20);

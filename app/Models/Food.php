@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\FoodVisibilityScope;
 use App\Support\ArabicText;
 use App\Support\FoodTagger;
+use App\Support\Kitchen;
 use App\Support\RegionalCountry;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -11,6 +13,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 #[Fillable([
     'source',
@@ -30,6 +35,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'cost_tier',
     'prep_level',
     'meal_slots',
+    'is_private',
 ])]
 class Food extends Model
 {
@@ -70,6 +76,8 @@ class Food extends Model
     /** Keeps the search column in step with every Eloquent write of `name_ar`. */
     protected static function booted(): void
     {
+        static::addGlobalScope(new FoodVisibilityScope);
+
         static::saving(function (Food $food) {
             $food->name_ar_normalized = ArabicText::normalize($food->name_ar);
         });
@@ -79,7 +87,8 @@ class Food extends Model
         static::creating(function (Food $food) {
             if ($food->allergens === null) {
                 $tags = app(FoodTagger::class)->tagsFor($food);
-                $food->allergens = $tags['allergens'];
+                // A private food the rules cannot place stays unverified (null): its name proves nothing.
+                $food->allergens = $tags['allergens'] === [] && $food->is_private ? null : $tags['allergens'];
                 $food->shopping_section ??= $tags['section'];
             }
             $food->shopping_section ??= 'other';
@@ -90,6 +99,7 @@ class Food extends Model
     {
         return [
             'allergens' => 'array',
+            'is_private' => 'boolean',
             'meal_slots' => 'array',
             'sodium_mg_per_100g' => 'decimal:1',
             'nutrition_reviewed_at' => 'datetime',
@@ -217,6 +227,20 @@ class Food extends Model
             'tags' => $query->where(fn (Builder $q) => $q->costTierUnknown($country)->orWhereNull('foods.prep_level')),
             default => null,
         };
+    }
+
+    /** The shared catalogue: no nutritionist's private food (admin lists, exports, the AI draft). */
+    public function scopePublic(Builder $query): void
+    {
+        $query->where('foods.is_private', false);
+    }
+
+    /** Validation: an approved food the caller may use (shared, or her nutritionist's own private one). */
+    public static function usableRule(): Exists
+    {
+        $owner = Kitchen::ownerId(Auth::user());
+
+        return Rule::exists('foods', 'id')->where(fn ($q) => $q->where('status', 'approved')->where(fn ($w) => $w->where('is_private', false)->when($owner !== null, fn ($o) => $o->orWhere('submitted_by', $owner))));
     }
 
     /** Only what's publicly searchable — BR-5. */

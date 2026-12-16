@@ -32,7 +32,7 @@ class ExportFoodTags extends Command
 
         $count = 0;
 
-        Food::approved()->orderBy('id')->each(function (Food $food) use ($out, &$count) {
+        Food::approved()->public()->orderBy('id')->each(function (Food $food) use ($out, &$count) {
             fputcsv($out, [$food->id, $food->name_ar, $food->name_en, $food->shopping_section, $food->cost_tier, $food->prep_level]);
             $count++;
         });

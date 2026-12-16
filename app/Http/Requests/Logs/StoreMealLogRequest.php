@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Logs;
 
+use App\Models\Food;
 use App\Models\MealItem;
 use App\Services\Logs\PatientEntryService;
 use Carbon\CarbonInterface;
@@ -36,7 +37,7 @@ class StoreMealLogRequest extends FormRequest
             // What was actually eaten. Required even when meal_item_id is
             // present: the log has to stand on its own once a plan is
             // edited and meal_item_id is nulled out (see the migration).
-            'food_id' => ['required', 'integer', Rule::exists('foods', 'id')->where('status', 'approved')],
+            'food_id' => ['required', 'integer', Food::usableRule()],
 
             // BR-9: present = on-plan (a planned item or one of its
             // alternatives), absent = eaten outside the plan. Ownership

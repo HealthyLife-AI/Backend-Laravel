@@ -1053,6 +1053,10 @@ role, no specific permission (it's read-only reference data, not client data).
 
 «مطبخي»: the foods a nutritionist has starred (`foods.suggest` permission, so not a patient: `403`). `GET` is a paginated list of her approved kitchen foods, most recently starred first. `PUT` stars a food (idempotent; only an approved food, else `404`) and `DELETE` unstars it; both return `{ "food_id": 7801, "in_kitchen": true }` (`false` after `DELETE`). A kitchen is private to its nutritionist: nobody else's search is ranked by it.
 
+### `POST /foods/private`
+
+"Add my food" (`foods.suggest`, same body as `POST /foods`; the glycemic index, sodium and cost suggestions are ignored). Returns `201` with the food, already `approved` and `"is_private": true`, submitted by her, and in her kitchen. A private food is usable at once and exists only for her and her patients: it is absent from every other nutritionist's and patient's search, plans, meal log, food preferences, allergen check and shopping list (validation says `422`), from the admin food list and the exports, and from AI drafts unless `only_kitchen` is set. Allergens are tagged on create; a food the rules cannot place keeps `allergens: null` (unverified), never `[]`. `POST /foods` is unchanged: it suggests the food for the shared catalogue and keeps the admin review. Every food resource gains `is_private` (boolean).
+
 ### `GET /foods/search`
 
 | Query param | Values |

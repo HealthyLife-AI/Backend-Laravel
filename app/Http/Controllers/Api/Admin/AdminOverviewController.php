@@ -16,6 +16,7 @@ class AdminOverviewController extends Controller
     public function __invoke(): JsonResponse
     {
         $foods = Food::query()
+            ->public()
             ->selectRaw('source, status, count(*) as total')
             ->groupBy('source', 'status')
             ->get();

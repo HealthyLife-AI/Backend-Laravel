@@ -32,7 +32,7 @@ class ExportNutritionReview extends Command
 
         $count = 0;
 
-        Food::approved()->orderBy('id')->each(function (Food $food) use ($out, &$count) {
+        Food::approved()->public()->orderBy('id')->each(function (Food $food) use ($out, &$count) {
             fputcsv($out, [$food->id, $food->name_ar, $food->name_en, $food->carbs_g_per_100g, $food->fiber_g_per_100g, $food->glycemic_index, $food->sodium_mg_per_100g]);
             $count++;
         });

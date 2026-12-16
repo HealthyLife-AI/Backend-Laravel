@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\MealPlans;
 
+use App\Models\Food;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -28,7 +29,7 @@ class StoreMealPlanRequest extends FormRequest
      */
     public function rules(): array
     {
-        $approvedFood = Rule::exists('foods', 'id')->where('status', 'approved');
+        $approvedFood = Food::usableRule();
 
         return [
             'start_date' => ['nullable', 'date'],

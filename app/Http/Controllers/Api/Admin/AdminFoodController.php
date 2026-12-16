@@ -38,6 +38,7 @@ class AdminFoodController extends Controller
         $term = trim($validated['q'] ?? '');
 
         $foods = Food::query()
+            ->public()
             ->when($validated['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->when($validated['source'] ?? null, fn ($q, $source) => $q->where('source', $source))
             ->when($validated['missing'] ?? null, fn ($q, $kind) => $q->missing($kind, $validated['country'] ?? null))
