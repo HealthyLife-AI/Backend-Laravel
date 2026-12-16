@@ -206,11 +206,25 @@ class RefreshTokenService
      * Deleted rather than revoked: a stale device presenting a REVOKED token
      * looks like token theft to rotate() and would end every session again,
      * including the one just opened. A deleted token is a plain 401.
+     *
+     * BE-10: the push token is cleared too, so a lost or shared phone stops
+     * getting pushes; the app registers it again on its next start or sign-in.
+     * $keepPushToken is for the one caller whose own device stays signed in.
      */
-    public function endAllSessions(User $user): void
+    public function endAllSessions(User $user, bool $keepPushToken = false): void
     {
         $user->refreshTokens()->delete();
         $user->increment('session_version');
+
+        if (! $keepPushToken) {
+            $user->forceFill(['fcm_token' => null])->save();
+        }
+    }
+
+    /** Whether the user still holds any refresh token that can be used. */
+    public function hasOpenSession(User $user): bool
+    {
+        return $user->refreshTokens()->whereNull('revoked_at')->where('expires_at', '>', now())->exists();
     }
 
     public function findValidByPlainToken(string $plainToken): ?RefreshToken
