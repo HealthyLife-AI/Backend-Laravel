@@ -263,6 +263,12 @@ class AuthController extends Controller
 
         if ($token !== null) {
             $this->refreshTokens->revoke($token);
+
+            // BE-10: the last session ending takes the push token with it. With another
+            // session still open the token may be that device's, so it is kept.
+            if (! $this->refreshTokens->hasOpenSession($token->user)) {
+                $token->user->forceFill(['fcm_token' => null])->save();
+            }
         }
 
         return response()->json(['message' => 'Logged out.']);
@@ -288,7 +294,8 @@ class AuthController extends Controller
 
         // The patient chose their own password: the generated one is gone.
         $user->forceFill(['password' => $request->string('password')->toString(), 'password_is_temporary' => false])->save();
-        $this->refreshTokens->endAllSessions($user);
+        // This device stays signed in (new pair below) and keeps its push token.
+        $this->refreshTokens->endAllSessions($user, keepPushToken: true);
 
         return $this->tokenResponse($user, $request, 200);
     }

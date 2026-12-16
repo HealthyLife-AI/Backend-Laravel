@@ -472,6 +472,11 @@ the standard `errors` object pointing at the field.
 
 Also sets a `Retry-After` header (seconds).
 
+Every other endpoint shares one per-user limit (per IP when signed out):
+**120 requests a minute**, or **600 for a nutritionist** (the dashboard's
+patient page alone makes about 26 calls; `API_RATE_NUTRITIONIST_PER_MINUTE`).
+The paid and sensitive routes keep their own lower limits listed with them.
+
 ---
 
 ## Authentication (Sprint 1)
@@ -589,6 +594,11 @@ to login":
 ```
 
 **422** — missing `refresh_token`.
+
+Parallel or retried refreshes with the same token within
+`JWT_REFRESH_GRACE_SECONDS` (30 s) all get the **same** new pair, so it does not
+matter which response the client stores (BE-09). Reuse outside that window
+also invalidates the access tokens already issued, not only the refresh tokens.
 
 ---
 
@@ -2213,6 +2223,20 @@ notification preferences), `clinic_timezone`, then `SCHEDULE_TIMEZONE`.
 `PUT` takes `{ "timezone": "Asia/Kuwait" }` or `{ "timezone": null }` to clear
 the override (the field is required; an unknown zone is `422`).
 
+### `DELETE /me/nutritionist-account`
+
+FE-14. Role `nutritionist`, rate-limited (`account-deletion`). Deletes the
+caller's own account and everything that is hers (profile, sessions,
+appointments, templates, notices). Body: `{ "password": "..." }`; an account
+created by Google sign-in may send `{ "confirm_email": "her@email" }` instead
+(case-insensitive).
+
+- **204**: deleted; every token stops working.
+- **422** on `password`: neither confirmation matched.
+- **409** `{ "code": "nutritionist_has_patients", "patients": 3 }`: she still
+  has patients (active or archived). Nothing is deleted; she deletes them first.
+- **409** `{ "code": "admin_account" }`: admins are not deleted this way.
+
 ### `GET /me/nutritionist`
 
 For the **patient app**: the patient's own nutritionist — how to address them
@@ -2398,6 +2422,12 @@ the PRD matrix has no "register my own device" entry, same reasoning as
 the nutritionist-profile endpoint's `role:nutritionist` gate.
 
 **204** on success, no body.
+
+The server also clears the token when sessions end (BE-10): a nutritionist's
+credential reset, a password reset by email, a sign-in link being used,
+archiving the patient, and `POST /auth/logout` of the user's last open
+session. `PUT /me/password` keeps it (that device stays signed in). The app
+sends the token again on every start and sign-in, as it already does.
 
 ### Daily reminder job — `notifications:send-log-reminders`
 
