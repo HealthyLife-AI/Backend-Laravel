@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\Clients\ClientController;
 use App\Http\Controllers\Api\Clients\ClientFollowUpController;
 use App\Http\Controllers\Api\Clients\ClientInviteController;
 use App\Http\Controllers\Api\Clients\ClientPasswordResetController;
+use App\Http\Controllers\Api\Clients\ClientTimezoneController;
 use App\Http\Controllers\Api\Clients\DashboardController;
 use App\Http\Controllers\Api\Consent\ConsentController;
 use App\Http\Controllers\Api\FollowUp\ClientReviewController;
@@ -133,6 +134,9 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::delete('clients/{subscriber}', [ClientController::class, 'destroy'])->name('clients.destroy');
         Route::post('clients/{subscriber}/archive', [ClientFollowUpController::class, 'archive'])->name('clients.archive');
         Route::post('clients/{subscriber}/resume', [ClientFollowUpController::class, 'resume'])->name('clients.resume');
+        // X-01: the zone this patient's days are cut in, and the nutritionist's override.
+        Route::get('clients/{subscriber}/timezone', [ClientTimezoneController::class, 'show'])->name('clients.timezone.show');
+        Route::put('clients/{subscriber}/timezone', [ClientTimezoneController::class, 'update'])->middleware('follow-up')->name('clients.timezone.update');
 
         // Part A: a new generated password (and the username, if missing or changed),
         // shown once for the nutritionist to send on WhatsApp. Ends every session.
