@@ -240,6 +240,8 @@ class BurstReadinessTest extends TestCase
         foreach ($this->patients(5) as $s) {
             Meal::create(['meal_plan_id' => MealPlan::where('subscriber_id', $s->id)->value('id'), 'name' => 'breakfast', 'day_index' => null, 'sort_order' => 0]);
         }
+        // X-01: the job sends at 07:30 on each patient's clock.
+        $this->travelTo(CarbonImmutable::parse('today 07:30', config('scheduling.timezone')));
 
         $this->artisan('morning:send')->assertSuccessful();
 

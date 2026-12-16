@@ -43,7 +43,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // "hasn't logged today" is a meaningful signal, not a nag at
         // breakfast), early enough to still leave time to log before
         // midnight resets the "today" the reminder is about.
-        $schedule->command('notifications:send-log-reminders')->dailyAt('20:00')->timezone(config('scheduling.timezone'))->withoutOverlapping($bulkLockMinutes);
+        // X-01: every 15 minutes; the command picks the patients whose own clock just passed 20:00.
+        $schedule->command('notifications:send-log-reminders')->everyFifteenMinutes()->withoutOverlapping($bulkLockMinutes);
 
         // S5-04 / FR-21. Monday morning, summarising the week that just
         // closed (Mon-Sun) so every log for it has already landed.
@@ -70,7 +71,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('reports:backup')->dailyAt('03:45')->timezone('Asia/Hebron')->withoutOverlapping(60)->onOneServer();
 
         // Phase 3, B3. 07:30 clinic time: the morning push for patients with an active plan.
-        $schedule->command('morning:send')->dailyAt('07:30')->timezone(config('scheduling.timezone'))->withoutOverlapping($bulkLockMinutes);
+        // X-01: every 15 minutes; the command picks the patients whose own clock just passed 07:30.
+        $schedule->command('morning:send')->everyFifteenMinutes()->withoutOverlapping($bulkLockMinutes);
 
         // LAST on purpose: `schedule:run` runs the due jobs in the order they are defined, so the pushes that
         // this minute's jobs above just queued are sent in the same run.
