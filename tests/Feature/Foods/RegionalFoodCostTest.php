@@ -392,7 +392,7 @@ class RegionalFoodCostTest extends TestCase
 
         $this->assertSame('YE', $this->ps->fresh()->country);
         $list = $this->getJson('/api/v1/admin/nutritionists', $this->tokenOf($this->admin))->assertOk();
-        $this->assertSame(['PS' => 'فلسطين', 'YE' => 'اليمن'], $list->json('countries'));
+        $this->assertSame(['PS' => 'فلسطين', 'YE' => 'اليمن', 'KW' => 'الكويت'], $list->json('countries'));
         $this->assertSame('YE', collect($list->json('data'))->firstWhere('id', $this->ps->id)['country']);
     }
 
