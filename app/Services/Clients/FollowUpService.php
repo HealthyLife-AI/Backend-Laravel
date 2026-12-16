@@ -39,6 +39,8 @@ class FollowUpService
 
             // Ends every session: the app can't refresh its access token.
             $this->refreshTokens->revokeAllForUser($subscriber->user);
+            // BE-10: and no more pushes to the phone.
+            $subscriber->user->forceFill(['fcm_token' => null])->save();
 
             // A not-yet-activated patient can't accept an old invite link.
             $subscriber->invites()

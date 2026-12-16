@@ -66,7 +66,18 @@ backups: delete them from the chat by hand when that matters.
 Key: PBKDF2-HMAC-SHA256(passphrase, salt, iterations, 32 bytes). Cipher: AES-256-GCM; the first 37 bytes
 (magic through IV) are the additional authenticated data. The plaintext is a gzip of the SQL dump.
 
+## Restoring medical report files (`reports:restore`)
+
+After the database is restored (with the same `APP_KEY`):
+
+1. Download the `report-{id}.enc` documents from the backup chat into one folder.
+2. Run `php artisan reports:restore /path/to/folder` (the passphrase is prompted if `BACKUP_PASSPHRASE` is not set).
+
+Each file is written to its report's path only if it decrypts with the passphrase, opens with the current `APP_KEY`
+and matches the report's SHA-256. Files already on the disk are kept unless `--force` is passed; ids with no report
+row, or whose file was purged, are skipped. The command prints the counts and exits non-zero if any file failed.
+
 ## Tests
 
-`tests/Feature/Backup/DatabaseBackupTest.php` and `tests/Feature/Backup/ReportFilesBackupTest.php`. The dump-to-restore round trip needs a real MySQL/MariaDB and is
+`tests/Feature/Backup/DatabaseBackupTest.php`; report files: `tests/Feature/Backup/ReportFilesBackupTest.php` and `tests/Feature/Backup/ReportFilesRestoreTest.php`. The dump-to-restore round trip needs a real MySQL/MariaDB and is
 skipped unless `BACKUP_TEST_MYSQL=host:port:user:password` is set (the user must be able to create databases).

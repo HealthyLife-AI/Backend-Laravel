@@ -7,7 +7,8 @@
 #    never reach the container that serves requests. If it fails the app still starts, uncached.
 #
 # 2. OPcache is switched on for this process only: the built-in server runs under the CLI SAPI, where
-#    it is off by default. It is loaded from .php/opcache.ini through PHP_INI_SCAN_DIR.
+#    it is off by default. It is loaded from .php/opcache.ini through PHP_INI_SCAN_DIR, together with
+#    .php/uploads.ini (the upload limits medical reports need, X-11).
 #
 #    On Nixpacks `php` is the nixpkgs wrapper, which sets PHP_INI_SCAN_DIR itself (as a default, so only
 #    when the variable is unset) to the directory holding the ini files that load pdo_mysql, mbstring,
@@ -57,6 +58,9 @@ else
         echo "WARNING: OPcache is NOT on for the web process (opcache.enable_cli is not 1). Is the opcache extension installed?"
     fi
 fi
+
+# X-11: medical reports need the limits from .php/uploads.ini (loaded only on the branch above that exports it).
+echo "Upload limits: $(php -r 'echo "upload_max_filesize=", ini_get("upload_max_filesize"), " post_max_size=", ini_get("post_max_size");')"
 
 echo "PHP_CLI_SERVER_WORKERS=${PHP_CLI_SERVER_WORKERS:-1 (unset)}"
 

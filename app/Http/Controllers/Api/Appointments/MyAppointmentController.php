@@ -8,6 +8,7 @@ use App\Models\Appointment;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Appointments\AppointmentService;
+use App\Support\ClinicDay;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -27,7 +28,7 @@ class MyAppointmentController extends Controller
         return response()->json([
             'type' => $type,
             'duration_minutes' => Appointment::DURATIONS[$type],
-            'timezone' => config('scheduling.timezone'),
+            'timezone' => ClinicDay::clinicZone($nutritionist),
             'video_available' => filled($nutritionist->nutritionistProfile?->meeting_link),
             'days' => collect($this->appointments->slots($nutritionist, $type))->map(fn ($times, $date) => ['date' => $date, 'times' => $times])->values(),
         ]);

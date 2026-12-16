@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands\Measurements;
 
-use App\Models\Subscriber;
 use App\Models\SubscriberMeasurementSchedule;
 use App\Services\Measurements\MeasurementScheduleService;
 use App\Services\Notifications\NotificationService;
@@ -25,6 +24,11 @@ use Illuminate\Console\Command;
  */
 class RemindMeasurements extends Command
 {
+    /** From 09:00 to 22:00 local: late enough to be morning, before the default quiet hours. */
+    public const SLOT = '09:00';
+
+    public const WINDOW_MINUTES = 13 * 60;
+
     protected $signature = 'measurements:remind';
 
     protected $description = 'Push measurement reminders on the due date and raise an alert 3 days after it (Phase 1, B)';
@@ -34,21 +38,26 @@ class RemindMeasurements extends Command
         // Recorded up front, like the other daily jobs: never twice for one slot.
         app(SelfScheduler::class)->markRan('measurements');
 
-        $today = ClinicDay::today()->toDateString();
         $reminded = 0;
         $alerts = 0;
         $failures = 0;
 
-        $notifications->batchPushes(function () use ($notifications, $schedules, $today, &$reminded, &$alerts, &$failures): void {
+        $notifications->batchPushes(function () use ($notifications, $schedules, &$reminded, &$alerts, &$failures): void {
             SubscriberMeasurementSchedule::query()
                 ->whereHas('subscriber', fn ($q) => $q->active())
                 ->with(['subscriber.user'])
                 ->orderBy('id')
                 ->lazyById(200)
-                ->each(function (SubscriberMeasurementSchedule $schedule) use ($notifications, $schedules, $today, &$reminded, &$alerts, &$failures): void {
+                ->each(function (SubscriberMeasurementSchedule $schedule) use ($notifications, $schedules, &$reminded, &$alerts, &$failures): void {
                     $subscriber = $schedule->subscriber;
 
                     try {
+                        // X-01: from 09:00 on the patient's own clock (run every 15 minutes), on their own date.
+                        $today = ClinicDay::slotDate(ClinicDay::zoneFor($subscriber), self::SLOT, self::WINDOW_MINUTES);
+                        if ($today === null) {
+                            return;
+                        }
+
                         if ($schedule->next_due_on->toDateString() <= $today
                             && ($schedule->last_reminded_on === null || $schedule->last_reminded_on->toDateString() < $schedule->next_due_on->toDateString())
                             && $subscriber->user !== null) {
