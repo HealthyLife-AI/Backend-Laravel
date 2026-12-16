@@ -8,6 +8,7 @@ use App\Models\NutritionistAvailability;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Notifications\NotificationService;
+use App\Support\ClinicDay;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Booking appointments against the nutritionist's weekly availability.
  *
- * Times are in config('scheduling.timezone'). The grid is 15 minutes: every
+ * Times are in the nutritionist's clinic zone (X-01: ClinicDay::clinicZone). The grid is 15 minutes: every
  * booked appointment holds its cells in appointment_holds, whose unique
  * index rejects a double booking even under a race (409 slot_taken).
  *
@@ -35,9 +36,9 @@ class AppointmentService
 
     public function __construct(private readonly NotificationService $notifications) {}
 
-    private function tz(): string
+    private function tz(User $nutritionist): string
     {
-        return (string) config('scheduling.timezone');
+        return ClinicDay::clinicZone($nutritionist);
     }
 
     /**
@@ -48,7 +49,7 @@ class AppointmentService
     public function slots(User $nutritionist, string $type, ?int $ignoreAppointmentId = null, bool $applyLead = true): array
     {
         $duration = Appointment::DURATIONS[$type];
-        $now = CarbonImmutable::now($this->tz());
+        $now = CarbonImmutable::now($this->tz($nutritionist));
         $earliest = $applyLead ? $now->addHours(self::LEAD_HOURS) : $now;
         $last = $now->startOfDay()->addDays(self::HORIZON_DAYS);
 
@@ -58,7 +59,7 @@ class AppointmentService
         $held = DB::table('appointment_holds')->where('nutritionist_id', $nutritionist->id)
             ->when($ignoreAppointmentId, fn ($q) => $q->where('appointment_id', '!=', $ignoreAppointmentId))
             ->where('slot_start', '>=', $now->startOfDay()->setTimezone(config('app.timezone')))
-            ->pluck('slot_start')->map(fn ($s) => CarbonImmutable::parse($s, config('app.timezone'))->setTimezone($this->tz())->format('Y-m-d H:i'))->flip();
+            ->pluck('slot_start')->map(fn ($s) => CarbonImmutable::parse($s, config('app.timezone'))->setTimezone($this->tz($nutritionist))->format('Y-m-d H:i'))->flip();
 
         $result = [];
         for ($day = $now->startOfDay(); $day->lessThanOrEqualTo($last); $day = $day->addDay()) {
@@ -220,7 +221,7 @@ class AppointmentService
 
     private function assertFreeSlot(User $nutritionist, string $type, string $startsAt, ?int $ignore = null, bool $applyLead = true): CarbonImmutable
     {
-        $start = CarbonImmutable::parse($startsAt)->setTimezone($this->tz());
+        $start = CarbonImmutable::parse($startsAt)->setTimezone($this->tz($nutritionist));
         $free = $this->slots($nutritionist, $type, $ignore, $applyLead)[$start->toDateString()] ?? [];
 
         if (! in_array($start->toIso8601String(), $free, true)) {

@@ -29,6 +29,8 @@ class RegisterNutritionistRequest extends FormRequest
             'password' => ['required', 'confirmed', Password::min(8)->mixedCase()->numbers()],
             // The language of the verification e-mail; optional, Arabic by default.
             'locale' => ['sometimes', 'in:ar,en'],
+            // FE-01: the terms version (the terms page's date) shown when they signed up.
+            'terms_version' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
         ];
     }
 }

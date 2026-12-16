@@ -71,22 +71,23 @@ class AlertEvaluationService
         }
 
         $streakDays = (int) app(AlertThresholds::class)->for($subscriber)['calorie_exceeded_streak_days'];
-        // C: days are the clinic's (SCHEDULE_TIMEZONE); grouped here, not in SQL
+        // C / X-01: days are the patient's own; grouped here, not in SQL
         // (DATE() would cut at UTC midnight), over a window of a few days.
-        $today = ClinicDay::today();
+        $zone = ClinicDay::zoneFor($subscriber);
+        $today = ClinicDay::today($zone);
 
         $dailyTotals = [];
         DB::table('meal_logs')
             ->join('foods', 'foods.id', '=', 'meal_logs.food_id')
             ->where('meal_logs.subscriber_id', $subscriber->id)
-            ->where('meal_logs.logged_at', '<', ClinicDay::startUtc($today->toDateString()))
+            ->where('meal_logs.logged_at', '<', ClinicDay::startUtc($today->toDateString(), $zone))
             // A small buffer beyond the streak window so a gap just past
             // it doesn't need a second query to confirm the streak ends there.
-            ->where('meal_logs.logged_at', '>=', ClinicDay::startUtc($today->subDays($streakDays + 4)->toDateString()))
+            ->where('meal_logs.logged_at', '>=', ClinicDay::startUtc($today->subDays($streakDays + 4)->toDateString(), $zone))
             ->select('meal_logs.logged_at', 'meal_logs.quantity_grams', 'foods.calories_per_100g')
             ->get()
-            ->each(function ($row) use (&$dailyTotals) {
-                $date = ClinicDay::ymdOf((string) $row->logged_at);
+            ->each(function ($row) use (&$dailyTotals, $zone) {
+                $date = ClinicDay::ymdOf((string) $row->logged_at, $zone);
                 $dailyTotals[$date] = ($dailyTotals[$date] ?? 0.0) + (float) $row->quantity_grams / 100 * (float) $row->calories_per_100g;
             });
 

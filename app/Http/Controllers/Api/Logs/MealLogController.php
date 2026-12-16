@@ -10,6 +10,7 @@ use App\Http\Resources\MealLogResource;
 use App\Models\MealLog;
 use App\Services\Logs\LogWindow;
 use App\Services\Logs\PatientEntryService;
+use App\Support\ClinicDay;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -53,7 +54,7 @@ class MealLogController extends Controller
         $logs = $subscriber->mealLogs()->with(self::EAGER_LOAD)
             ->when(
                 $request->filled('from') && $request->filled('to'),
-                fn ($query) => $query->loggedBetween($request->string('from'), $request->string('to')),
+                fn ($query) => $query->loggedBetween($request->string('from'), $request->string('to'), ClinicDay::zoneFor($subscriber)),
             )
             ->paginate();
 
