@@ -70,27 +70,55 @@ class RefreshGraceTest extends TestCase
         );
     }
 
-    public function test_two_retries_for_the_same_lost_response_both_succeed(): void
+    public function test_retries_for_the_same_lost_response_get_the_same_pair(): void
     {
         [, $first] = $this->loggedIn();
 
-        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->assertOk();
+        $lost = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->assertOk()->json('refresh_token');
 
-        // Two retries for the one lost response (e.g. the app's own retry
-        // logic firing twice). SQLite's single connection in tests can't
-        // exercise the row-locking itself, but both must still succeed,
-        // distinctly — see resolveGraceFrontier()'s docblock for how the
-        // locking that makes this safe under real concurrency works.
-        $retryA = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first]);
-        $retryB = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first]);
+        // BE-09: every retry inside the window is served the successor the first rotation made,
+        // so whichever response the client stores last is the live token.
+        $retryA = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->assertOk();
+        $retryB = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->assertOk();
 
-        $retryA->assertOk();
-        $retryB->assertOk();
-        $this->assertNotSame($retryA->json('refresh_token'), $retryB->json('refresh_token'));
+        $this->assertSame($lost, $retryA->json('refresh_token'));
+        $this->assertSame($lost, $retryB->json('refresh_token'));
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $lost])->assertOk();
+    }
 
-        // Both resulting tokens are live and usable.
-        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $retryA->json('refresh_token')])->assertOk();
-        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $retryB->json('refresh_token')])->assertOk();
+    public function test_a_burst_of_refreshes_with_one_token_keeps_every_session(): void
+    {
+        [$user, $first] = $this->loggedIn();
+
+        // The audit's reproduction: 10 requests at once with one expired access token. The 7th
+        // used to pass the hop cap and be treated as theft, signing the user out everywhere.
+        $tokens = collect(range(1, 10))->map(fn () => $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->assertOk()->json('refresh_token'));
+
+        $this->assertCount(1, $tokens->unique());
+        $this->assertSame(1, RefreshToken::query()->where('user_id', $user->id)->whereNull('revoked_at')->count());
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $tokens->first()])->assertOk();
+    }
+
+    public function test_a_retry_after_the_successor_was_used_still_gets_a_working_token(): void
+    {
+        [, $first] = $this->loggedIn();
+        $second = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->json('refresh_token');
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $second])->assertOk();
+
+        $retry = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->assertOk();
+
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $retry->json('refresh_token')])->assertOk();
+    }
+
+    public function test_detected_reuse_also_ends_the_access_tokens_already_issued(): void
+    {
+        [$user, $first] = $this->loggedIn();
+        $access = $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->json('access_token');
+        $this->travel(config('jwt.refresh_grace_seconds') + 1)->seconds();
+
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $first])->assertUnauthorized();
+
+        $this->getJson('/api/v1/auth/me', ['Authorization' => "Bearer {$access}"])->assertUnauthorized();
     }
 
     public function test_past_the_window_the_same_retry_revokes_everything(): void
