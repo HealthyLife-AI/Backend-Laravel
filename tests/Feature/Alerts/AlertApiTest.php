@@ -47,6 +47,23 @@ class AlertApiTest extends TestCase
             ->assertJsonPath('data.0.subscriber_code', $subscriber->code);
     }
 
+    /** A2: the one-tap WhatsApp follow-up needs the patient's number; null when there is none. */
+    public function test_each_alert_carries_the_subscribers_phone_or_null(): void
+    {
+        $nutritionist = User::factory()->nutritionist()->create();
+        $withPhone = Subscriber::factory()->active()->create(['nutritionist_id' => $nutritionist->id]);
+        $withPhone->user->update(['phone' => '+970599000111']);
+        $without = Subscriber::factory()->active()->create(['nutritionist_id' => $nutritionist->id]);
+        $without->user->update(['phone' => null]);
+        Alert::create(['subscriber_id' => $withPhone->id, 'type' => Alert::TYPE_NO_LOG, 'message' => 'x']);
+        Alert::create(['subscriber_id' => $without->id, 'type' => Alert::TYPE_NO_LOG, 'message' => 'y']);
+
+        $phones = collect($this->getJson('/api/v1/alerts', $this->bearerFor($nutritionist))->assertOk()->json('data'))->pluck('subscriber_phone', 'subscriber_id');
+
+        $this->assertSame('+970599000111', $phones[$withPhone->id]);
+        $this->assertNull($phones[$without->id]);
+    }
+
     /** The isolation case: whereHas('subscriber') must honour NutritionistScope. */
     public function test_a_nutritionist_never_sees_another_nutritionists_alerts(): void
     {

@@ -2332,6 +2332,7 @@ own scope through the relation.
   "subscriber_id": 4,
   "subscriber_name": "Sara Ahmad",
   "subscriber_code": "PT-101",
+  "subscriber_phone": "+970599000111",
   "type": "calories_exceeded",
   "message": "Daily calorie target exceeded for 3 consecutive days.",
   "is_read": false,
@@ -2340,6 +2341,8 @@ own scope through the relation.
   "created_at": "2026-09-15T06:00:00+00:00"
 }
 ```
+
+`subscriber_phone` is the patient's number as stored, or `null` when there is none: it lets the dashboard offer a one-tap WhatsApp follow-up. It is only ever sent to the patient's own nutritionist.
 
 `quick_request_id` is the request a `quick_request` alert is about (so the
 dashboard can open it directly); `null` for every other type.

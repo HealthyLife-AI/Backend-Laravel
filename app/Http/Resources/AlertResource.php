@@ -25,6 +25,8 @@ class AlertResource extends JsonResource
             // AlertController::index() eager-loads ['subscriber.user'].
             'subscriber_name' => $this->whenLoaded('subscriber', fn () => $this->subscriber->user->name),
             'subscriber_code' => $this->whenLoaded('subscriber', fn () => $this->subscriber->code),
+            // A2: for the one-tap WhatsApp follow-up; null when the patient has no number.
+            'subscriber_phone' => $this->whenLoaded('subscriber', fn () => $this->subscriber->user->phone),
             'type' => $this->type,
             // Phase 1, C: 'normal' | 'important', decided when the alert opened.
             'severity' => $this->severity,
