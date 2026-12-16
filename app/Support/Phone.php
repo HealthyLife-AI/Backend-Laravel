@@ -29,6 +29,16 @@ final class Phone
     public const KNOWN_COUNTRY_CODES = ['970', '972', '962', '966', '971', '965', '974', '973', '968', '967', '961', '963', '964', '218', '20', '90', '44', '1'];
 
     /**
+     * National number length where a real number can begin with the country's own
+     * code: Kuwaiti and Omani numbers are 8 digits and mobiles start with 9, so
+     * +965 9651 2345 is a real number. For these, only a number longer than one
+     * code plus a national number is doubled.
+     *
+     * @var array<string, int>
+     */
+    public const NATIONAL_LENGTH = ['965' => 8, '968' => 8];
+
+    /**
      * The country code a cleaned international number repeats straight
      * after itself, or null. "+970970599123456" -> "970".
      *
@@ -48,9 +58,15 @@ final class Phone
 
         foreach (self::KNOWN_COUNTRY_CODES as $code) {
             // Something must follow the second copy, or "+9709" would qualify.
-            if (str_starts_with($digits, $code.$code) && strlen($digits) > strlen($code) * 2) {
-                return $code;
+            if (! str_starts_with($digits, $code.$code) || strlen($digits) <= strlen($code) * 2) {
+                continue;
             }
+
+            if (isset(self::NATIONAL_LENGTH[$code]) && strlen($digits) - strlen($code) <= self::NATIONAL_LENGTH[$code]) {
+                continue;
+            }
+
+            return $code;
         }
 
         return null;
