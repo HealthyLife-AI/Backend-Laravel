@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Phase3;
 
+use App\Console\Commands\Morning\SendMorningMessages;
 use App\Models\Appointment;
 use App\Models\Meal;
 use App\Models\MealPlan;
+use App\Models\NotificationPreference;
 use App\Models\NutritionistPost;
 use App\Models\PatientCheckin;
 use App\Models\PatientNotification;
@@ -17,6 +19,7 @@ use App\Services\Scheduling\SelfScheduler;
 use App\Support\ClinicDay;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\AuthenticatesForApi;
@@ -397,8 +400,9 @@ class TodayTest extends TestCase
     public function test_quiet_hours_still_apply_to_the_morning_push(): void
     {
         $this->meal($this->plan(), 'breakfast');
-        // The default quiet hours end at 07:00 in the clinic's time: 07:30 is fine, 06:30 is not.
-        $this->travelTo(CarbonImmutable::parse('2026-10-26 06:30', config('scheduling.timezone')));
+        // X-01: the job only sends at 07:30 local, so quiet hours that run past it hold the push back.
+        NotificationPreference::for($this->client)->fill(['quiet_hours_enabled' => true, 'quiet_start' => '22:00', 'quiet_end' => '08:00'])->save();
+        $this->travelTo(CarbonImmutable::parse('2026-10-26 07:30', config('scheduling.timezone')));
         $this->morning();
         $this->assertSame([], $this->pushes);
         $this->assertSame('quiet_hours', PatientNotification::where('type', 'morning_message')->value('push_skipped'));
@@ -416,17 +420,14 @@ class TodayTest extends TestCase
         $this->assertNotContains('morning', $scheduler->overdue(), 'ran after its slot today');
     }
 
-    public function test_the_job_is_in_the_clinic_schedule_at_0730(): void
+    public function test_the_job_runs_every_quarter_hour_and_sends_at_0730_local(): void
     {
         $this->assertSame('morning:send', SelfScheduler::TASKS['morning']);
-        $this->assertEquals(
-            CarbonImmutable::parse('2026-10-26 07:30', config('scheduling.timezone'))->utc(),
-            app(SelfScheduler::class)->latestSlot('morning', CarbonImmutable::now()),
-        );
+        $this->assertSame('07:30', SendMorningMessages::SLOT);
 
-        $events = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())->filter(fn ($e) => str_contains($e->command, 'morning:send'));
+        $events = collect(app(Schedule::class)->events())->filter(fn ($e) => str_contains($e->command, 'morning:send'));
         $this->assertCount(1, $events);
-        $this->assertSame('30 7 * * *', $events->first()->expression);
+        $this->assertSame('*/15 * * * *', $events->first()->expression);
     }
 
     public function test_one_unreachable_patient_does_not_stop_the_rest(): void

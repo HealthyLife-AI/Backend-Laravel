@@ -21,6 +21,10 @@ use Illuminate\Console\Command;
  */
 class SendMorningMessages extends Command
 {
+    public const SLOT = '07:30';
+
+    public const WINDOW_MINUTES = 180;
+
     protected $signature = 'morning:send';
 
     protected $description = 'Push the morning message to patients with an active plan, once a day (Phase 3, B)';
@@ -30,20 +34,27 @@ class SendMorningMessages extends Command
         // Recorded up front, like the other daily jobs: never twice for one slot.
         app(SelfScheduler::class)->markRan('morning');
 
-        $date = ClinicDay::today();
         $sent = 0;
         $skipped = 0;
         $failures = 0;
 
-        $notifications->batchPushes(function () use ($notifications, $today, $date, &$sent, &$skipped, &$failures): void {
+        $notifications->batchPushes(function () use ($notifications, $today, &$sent, &$skipped, &$failures): void {
             Subscriber::withoutGlobalScopes()->active()
                 ->whereHas('user')
                 ->whereHas('mealPlans', fn ($q) => $q->where('status', 'active'))
                 ->with('user')
                 ->lazyById(200)
-                ->each(function (Subscriber $subscriber) use ($notifications, $today, $date, &$sent, &$skipped, &$failures): void {
+                ->each(function (Subscriber $subscriber) use ($notifications, $today, &$sent, &$skipped, &$failures): void {
                     try {
-                        $key = "morning:{$subscriber->id}:{$date->toDateString()}";
+                        // X-01: 07:30 on the patient's own clock (run every 15 minutes); outside the window, not yet or missed.
+                        $zone = ClinicDay::zoneFor($subscriber);
+                        $day = ClinicDay::slotDate($zone, self::SLOT, self::WINDOW_MINUTES);
+                        if ($day === null) {
+                            return;
+                        }
+
+                        $date = ClinicDay::date($day, $zone);
+                        $key = "morning:{$subscriber->id}:{$day}";
 
                         if ($today->activePlan($subscriber, $date) === null
                             || PatientNotification::query()->where('user_id', $subscriber->user_id)->where('dedupe_key', $key)->exists()) {

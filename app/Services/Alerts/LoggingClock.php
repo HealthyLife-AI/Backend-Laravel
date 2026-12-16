@@ -28,7 +28,8 @@ class LoggingClock
             return null;
         }
 
-        $planStart = ClinicDay::date($plan->start_date?->toDateString() ?? ClinicDay::ymdOf($plan->activated_at ?? $plan->created_at));
+        $zone = ClinicDay::zoneFor($subscriber);
+        $planStart = ClinicDay::date($plan->start_date?->toDateString() ?? ClinicDay::ymdOf($plan->activated_at ?? $plan->created_at, $zone), $zone);
 
         if ($planStart->isFuture()) {
             return null;
