@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Notifications;
 
+use App\Models\PatientNotification;
 use App\Models\Subscriber;
 use App\Services\Alerts\LoggingClock;
 use App\Services\Notifications\FcmPushService;
@@ -26,6 +27,11 @@ use Illuminate\Console\Command;
  */
 class SendLogReminders extends Command
 {
+    /** Local time of the reminder, and how late a run may still send it (a missed evening is skipped). */
+    public const SLOT = '20:00';
+
+    public const WINDOW_MINUTES = 180;
+
     protected $signature = 'notifications:send-log-reminders';
 
     protected $description = 'Push a reminder to every active client who has not logged today (FR-22)';
@@ -42,7 +48,6 @@ class SendLogReminders extends Command
             return self::SUCCESS;
         }
 
-        $today = ClinicDay::today()->setTimezone(config('app.timezone'));
         $clock = app(LoggingClock::class);
 
         // lazy(), not get() — see EvaluateAlerts's identical note. ->with
@@ -53,13 +58,23 @@ class SendLogReminders extends Command
         $failed = 0;
 
         // The in-app rows are written in this loop; the FCM sends are queued in chunks when it ends.
-        $notifications->batchPushes(function () use ($notifications, $clock, $today, &$total, &$queued, &$failed): void {
+        $notifications->batchPushes(function () use ($notifications, $clock, &$total, &$queued, &$failed): void {
             Subscriber::active()
-                ->where(fn ($query) => $query->whereNull('last_logged_at')->orWhere('last_logged_at', '<', $today))
                 ->whereHas('user', fn ($query) => $query->whereNotNull('fcm_token'))
                 ->with('user')
                 ->lazy()
                 ->each(function (Subscriber $subscriber) use ($notifications, $clock, &$total, &$queued, &$failed): void {
+                    // X-01: 20:00 on the patient's own clock (run every 15 minutes), once per local date.
+                    $zone = ClinicDay::zoneFor($subscriber);
+                    $date = ClinicDay::slotDate($zone, self::SLOT, self::WINDOW_MINUTES);
+                    $key = "log_reminder:{$subscriber->id}:{$date}";
+
+                    if ($date === null
+                        || ($subscriber->last_logged_at !== null && $subscriber->last_logged_at >= ClinicDay::startUtc($date, $zone))
+                        || PatientNotification::query()->where('user_id', $subscriber->user_id)->where('dedupe_key', $key)->exists()) {
+                        return;
+                    }
+
                     // B13: nothing to remind about without an active plan in force today.
                     if ($clock->start($subscriber) === null) {
                         return;
@@ -71,7 +86,7 @@ class SendLogReminders extends Command
                         // Through the notification center: it lands in the inbox in the
                         // patient's language, and quiet hours / the meals toggle decide
                         // whether it is pushed.
-                        $row = $notifications->notify($subscriber->user, 'meals', 'log_reminder');
+                        $row = $notifications->notify($subscriber->user, 'meals', 'log_reminder', [], $key);
 
                         // Inside the batch the send is queued: a row with no skip reason is one that will be pushed.
                         if ($row->push_skipped === null) {

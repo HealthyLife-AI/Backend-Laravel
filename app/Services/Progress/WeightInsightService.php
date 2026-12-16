@@ -67,13 +67,14 @@ class WeightInsightService
 
         $adherence = $this->adherence->summary($subscriber, $start, $end);
 
+        $zone = ClinicDay::zoneFor($subscriber);
         $logs = $subscriber->mealLogs()->reorder()
-            ->loggedBetween($start, $end)
+            ->loggedBetween($start, $end, $zone)
             ->with('food:id,sodium_mg_per_100g')->get(['id', 'food_id', 'logged_at']);
 
         $sodiumLimit = (float) config('nutrition.high_sodium_mg_per_100g');
         $highSodium = $logs->filter(fn ($log) => $log->food?->sodium_mg_per_100g !== null && (float) $log->food->sodium_mg_per_100g >= $sodiumLimit)->count();
-        $loggedDays = $logs->map(fn ($log) => ClinicDay::ymdOf($log->logged_at))->unique()->count();
+        $loggedDays = $logs->map(fn ($log) => ClinicDay::ymdOf($log->logged_at, $zone))->unique()->count();
 
         $adherencePercent = $adherence['adherence_percent'] === null ? null : round((float) $adherence['adherence_percent'], 1);
 

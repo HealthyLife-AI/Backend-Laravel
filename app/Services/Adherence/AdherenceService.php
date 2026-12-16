@@ -55,11 +55,12 @@ class AdherenceService
      */
     public function summary(Subscriber $subscriber, ?string $from = null, ?string $to = null): array
     {
-        [$from, $to] = $this->resolveWindow($from, $to);
+        $zone = ClinicDay::zoneFor($subscriber);
+        [$from, $to] = $this->resolveWindow($from, $to, $zone);
         [$previousFrom, $previousTo] = $this->precedingWindow($from, $to);
 
-        $current = $this->rateFor($subscriber, $from, $to);
-        $previous = $this->rateFor($subscriber, $previousFrom, $previousTo);
+        $current = $this->rateFor($subscriber, $from, $to, $zone);
+        $previous = $this->rateFor($subscriber, $previousFrom, $previousTo, $zone);
 
         $changePp = $current['adherence_percent'] !== null && $previous['adherence_percent'] !== null
             ? round($current['adherence_percent'] - $previous['adherence_percent'], 1)
@@ -112,10 +113,11 @@ class AdherenceService
      */
     public function dailyCalories(Subscriber $subscriber, ?string $from = null, ?string $to = null): array
     {
-        [$from, $to] = $this->resolveWindow($from, $to);
+        $zone = ClinicDay::zoneFor($subscriber);
+        [$from, $to] = $this->resolveWindow($from, $to, $zone);
 
-        $plannedByDate = $this->plannedCaloriesByDate($subscriber, $from, $to);
-        $loggedByDate = $this->loggedCaloriesByDate($subscriber, $from, $to);
+        $plannedByDate = $this->plannedCaloriesByDate($subscriber, $from, $to, $zone);
+        $loggedByDate = $this->loggedCaloriesByDate($subscriber, $from, $to, $zone);
 
         $days = [];
         $cursor = CarbonImmutable::parse($from);
@@ -148,7 +150,7 @@ class AdherenceService
      * @return array<string, float> Calories keyed by `Y-m-d`; a date is
      *                              absent when nothing is planned for it.
      */
-    private function plannedCaloriesByDate(Subscriber $subscriber, string $from, string $to): array
+    private function plannedCaloriesByDate(Subscriber $subscriber, string $from, string $to, string $zone): array
     {
         $plan = $subscriber->mealPlans()
             ->where('status', 'active')
@@ -183,7 +185,7 @@ class AdherenceService
         // the client (`activated_at`), and only failing both — a plan
         // predating that column — the day it was drafted.
         $effectiveStart = CarbonImmutable::parse(
-            $plan->start_date?->toDateString() ?? ClinicDay::ymdOf($plan->activated_at ?? $plan->created_at)
+            $plan->start_date?->toDateString() ?? ClinicDay::ymdOf($plan->activated_at ?? $plan->created_at, $zone)
         )->startOfDay();
 
         $cursor = CarbonImmutable::parse($from);
@@ -218,7 +220,7 @@ class AdherenceService
     }
 
     /** @return array<string, float> Calories keyed by `Y-m-d`. */
-    private function loggedCaloriesByDate(Subscriber $subscriber, string $from, string $to): array
+    private function loggedCaloriesByDate(Subscriber $subscriber, string $from, string $to, string $zone): array
     {
         $totals = [];
 
@@ -227,7 +229,7 @@ class AdherenceService
         // alongside an aggregate, and that buys nothing here either.
         $logs = $subscriber->mealLogs()
             ->reorder()
-            ->loggedBetween($from, $to)
+            ->loggedBetween($from, $to, $zone)
             ->with('food')
             ->get();
 
@@ -236,7 +238,7 @@ class AdherenceService
                 continue;
             }
 
-            $date = ClinicDay::ymdOf($log->logged_at);
+            $date = ClinicDay::ymdOf($log->logged_at, $zone);
             $calories = $this->calculator->macrosFor($log->food, (float) $log->quantity_grams)['calories'];
 
             $totals[$date] = ($totals[$date] ?? 0.0) + $calories;
@@ -298,7 +300,7 @@ class AdherenceService
     /**
      * @return array{total_logs: int, on_plan_logs: int, adherence_percent: float|null}
      */
-    private function rateFor(Subscriber $subscriber, string $from, string $to): array
+    private function rateFor(Subscriber $subscriber, string $from, string $to, string $zone): array
     {
         // One aggregate query rather than loading the logs: a client with
         // months of history would otherwise pull every row into memory to
@@ -317,7 +319,7 @@ class AdherenceService
         // was missed.
         $totals = $subscriber->mealLogs()
             ->reorder()
-            ->loggedBetween($from, $to)
+            ->loggedBetween($from, $to, $zone)
             ->selectRaw('count(*) as total')
             // BR-9: on-plan is what the log WAS when made (log_kind), so a later
             // plan edit that deletes the item it pointed at can't rewrite history.
@@ -339,14 +341,14 @@ class AdherenceService
     }
 
     /** @return array{0: string, 1: string} */
-    private function resolveWindow(?string $from, ?string $to): array
+    private function resolveWindow(?string $from, ?string $to, string $zone): array
     {
         if ($from !== null && $to !== null) {
             return [$from, $to];
         }
 
-        // C: the window ends on the clinic's today, not UTC's.
-        $end = CarbonImmutable::parse(ClinicDay::today()->toDateString());
+        // C / X-01: the window ends on the patient's today, not UTC's or the server's.
+        $end = CarbonImmutable::parse(ClinicDay::today($zone)->toDateString());
         $start = $end->subDays((int) config('adherence.default_window_days') - 1);
 
         return [$start->toDateString(), $end->toDateString()];

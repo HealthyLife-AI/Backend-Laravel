@@ -34,7 +34,11 @@ class NutritionistProfileController extends Controller
     public function update(UpdateNutritionistProfileRequest $request): JsonResponse
     {
         $profile = $this->profileFor();
-        $profile->fill($request->validated())->save();
+        $profile->fill($request->safe()->except('timezone'))->save();
+
+        if ($request->has('timezone')) {
+            $request->user()->forceFill(['timezone' => $request->validated('timezone')])->save();
+        }
 
         return (new NutritionistProfileResource($profile))
             ->response()

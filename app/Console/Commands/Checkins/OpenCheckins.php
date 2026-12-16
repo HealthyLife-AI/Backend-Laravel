@@ -6,6 +6,7 @@ use App\Models\SubscriberCheckinSetting;
 use App\Services\Checkins\CheckinService;
 use App\Services\Notifications\NotificationService;
 use App\Services\Scheduling\SelfScheduler;
+use App\Support\ClinicDay;
 use Illuminate\Console\Command;
 
 /**
@@ -18,6 +19,10 @@ use Illuminate\Console\Command;
  */
 class OpenCheckins extends Command
 {
+    public const SLOT = '09:00';
+
+    public const WINDOW_MINUTES = 13 * 60;
+
     protected $signature = 'checkins:open';
 
     protected $description = 'Open due periodic check-ins, push the patient once, and expire old pending ones (Phase 2, A)';
@@ -40,7 +45,9 @@ class OpenCheckins extends Command
                 ->lazyById(200)
                 ->each(function (SubscriberCheckinSetting $setting) use ($checkins, &$opened, &$failures): void {
                     try {
-                        if ($checkins->openIfDue($setting->subscriber, $setting) !== null) {
+                        // X-01: from 09:00 on the patient's own clock (run every 15 minutes), on their own date.
+                        $today = ClinicDay::slotDate(ClinicDay::zoneFor($setting->subscriber), self::SLOT, self::WINDOW_MINUTES);
+                        if ($today !== null && $checkins->openIfDue($setting->subscriber, $setting, $today) !== null) {
                             $opened++;
                         }
                     } catch (\Throwable $e) {
