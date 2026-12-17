@@ -4,6 +4,7 @@ namespace Tests\Feature\Foods;
 
 use App\Models\Food;
 use App\Models\KitchenFood;
+use App\Models\MealPlan;
 use App\Models\Subscriber;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -189,5 +190,23 @@ class PrivateFoodTest extends TestCase
         $rows = $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/allergen-check", ['food_ids' => [$food->id]], $this->bearerFor($this->other))->assertOk()->json('foods');
 
         $this->assertSame([], $rows);
+    }
+
+    public function test_after_a_transfer_a_plan_may_keep_its_private_food_but_it_cannot_be_added_anew(): void
+    {
+        $food = $this->transferWithFoodInPlan();
+        $token = $this->bearerFor($this->other);
+        $planId = MealPlan::query()->where('subscriber_id', $this->subscriber->id)->value('id');
+        $other = Food::factory()->create(['allergens' => []]);
+
+        // Kept: the edit still carries the food that is already in this plan, and adds a public one.
+        $this->putJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/{$planId}", [
+            'meals' => [['name' => 'breakfast', 'items' => [['food_id' => $food->id, 'quantity_grams' => 120], ['food_id' => $other->id, 'quantity_grams' => 50]]]],
+        ], $token)->assertSuccessful();
+
+        // Not anew: a second plan, or another meal slot of a different plan, cannot pick it up.
+        $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans", [
+            'meals' => [['name' => 'lunch', 'items' => [['food_id' => $food->id, 'quantity_grams' => 100]]]],
+        ], $token)->assertUnprocessable();
     }
 }
