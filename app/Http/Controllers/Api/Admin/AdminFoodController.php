@@ -158,9 +158,9 @@ class AdminFoodController extends Controller
     {
         $usage = $this->usage($food);
 
-        if ($usage['meal_plans'] > 0 || $usage['meal_logs'] > 0) {
+        if ($usage['meal_plans'] > 0 || $usage['meal_logs'] > 0 || $usage['recipes'] > 0) {
             return response()->json([
-                'message' => 'This food is used in a meal plan or a client log and cannot be deleted.',
+                'message' => 'This food is used in a meal plan, a client log or a recipe and cannot be deleted.',
                 'code' => 'food_in_use',
                 'usage' => $usage,
             ], 409);
@@ -175,7 +175,7 @@ class AdminFoodController extends Controller
         return response()->json(null, 204);
     }
 
-    /** @return array{meal_plans: int, meal_logs: int} */
+    /** @return array{meal_plans: int, meal_logs: int, recipes: int} */
     private function usage(Food $food): array
     {
         return [
@@ -185,6 +185,7 @@ class AdminFoodController extends Controller
                 ->distinct()
                 ->count('meals.meal_plan_id'),
             'meal_logs' => DB::table('meal_logs')->where('food_id', $food->id)->count(),
+            'recipes' => DB::table('recipe_ingredients')->where('food_id', $food->id)->distinct()->count('recipe_id'),
         ];
     }
 }
