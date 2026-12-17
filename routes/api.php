@@ -55,6 +55,7 @@ use App\Http\Controllers\Api\Progress\WeightInsightController;
 use App\Http\Controllers\Api\QuickRequests\ClientQuickRequestController;
 use App\Http\Controllers\Api\QuickRequests\MyQuickRequestController;
 use App\Http\Controllers\Api\Recipes\RecipeController;
+use App\Http\Controllers\Api\Recipes\RecipePhotoController;
 use App\Http\Controllers\Api\Reports\ClientReportController;
 use App\Http\Controllers\Api\Reports\MyReportController;
 use App\Http\Controllers\Api\System\AiStatusController;
@@ -517,6 +518,9 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::get('recipes/{recipe}', [RecipeController::class, 'show'])->whereNumber('recipe')->name('recipes.show');
         Route::put('recipes/{recipe}', [RecipeController::class, 'update'])->whereNumber('recipe')->name('recipes.update');
         Route::delete('recipes/{recipe}', [RecipeController::class, 'destroy'])->whereNumber('recipe')->name('recipes.destroy');
+        Route::post('recipes/{recipe}/photo', [RecipePhotoController::class, 'store'])->whereNumber('recipe')->name('recipes.photo.store');
+        Route::get('recipes/{recipe}/photo', [RecipePhotoController::class, 'show'])->whereNumber('recipe')->name('recipes.photo.show');
+        Route::delete('recipes/{recipe}/photo', [RecipePhotoController::class, 'destroy'])->whereNumber('recipe')->name('recipes.photo.destroy');
         Route::get('foods/mine', [FoodController::class, 'mine'])->name('foods.mine');
         // The nutritionist's cost tier for a food in their OWN country (never a country from the request).
         Route::put('foods/{food}/cost', [FoodController::class, 'setCost'])->whereNumber('food')->name('foods.cost');

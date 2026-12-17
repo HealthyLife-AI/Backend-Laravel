@@ -1063,6 +1063,10 @@ Nutritionist only (`foods.suggest`; a patient gets `403`; another nutritionist's
 
 The allergen check (`POST /clients/{id}/meal-plans/allergen-check`, and plan activation and edit) checks a recipe ingredient by ingredient: a conflict gains `ingredients: [{food_id, name, groups, match, severity}]` naming what matched, and a free-text allergy is matched against each ingredient's name, not only the recipe's.
 
+### Recipe photo: `POST/GET/DELETE /recipes/{id}/photo`
+
+Owner only (another nutritionist: `404`). `POST` multipart, field `photo` (jpg/png/webp, up to 8 MB; else `422`): the server resizes it to at most 1024 px on the long side and re-encodes it as JPEG (metadata stripped), on its own private disk (`recipes`, not the medical-reports disk). It returns the recipe with `has_photo: true` (new, additive field). `GET` streams the JPEG (authenticated, `Cache-Control: private`), `404` when none. `DELETE` removes it (`204`). Patient-facing photo access arrives with the meal-plan recipe object.
+
 ### `GET /foods/search`
 
 | Query param | Values |
