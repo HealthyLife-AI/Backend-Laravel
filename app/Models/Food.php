@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
@@ -110,6 +111,18 @@ class Food extends Model
             'fat_g_per_100g' => 'decimal:1',
             'fiber_g_per_100g' => 'decimal:1',
         ];
+    }
+
+    /** The recipe this food stands for, if it is one (read without the isolation scope: the food scope already decides who may see it). */
+    public function recipe(): HasOne
+    {
+        return $this->hasOne(Recipe::class)->withoutGlobalScopes();
+    }
+
+    /** Hides the food of an archived recipe from search and pickers. */
+    public function scopeWithoutArchivedRecipes(Builder $query): void
+    {
+        $query->whereNotExists(fn ($e) => $e->selectRaw('1')->from('recipes')->whereColumn('recipes.food_id', 'foods.id')->whereNotNull('recipes.archived_at'));
     }
 
     public function submitter(): BelongsTo
