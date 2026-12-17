@@ -248,12 +248,29 @@ class Food extends Model
         $query->where('foods.is_private', false);
     }
 
-    /** Validation: an approved food the caller may use (shared, or her nutritionist's own private one). */
-    public static function usableRule(): Exists
+    /** What the caller may START using (search, kitchen, new plans): the shared catalogue plus her own nutritionist's private foods. */
+    public function scopeUsable(Builder $query): void
     {
         $owner = Kitchen::ownerId(Auth::user());
 
-        return Rule::exists('foods', 'id')->where(fn ($q) => $q->where('status', 'approved')->where(fn ($w) => $w->where('is_private', false)->when($owner !== null, fn ($o) => $o->orWhere('submitted_by', $owner))));
+        $query->where(fn (Builder $q) => $q->where('foods.is_private', false)->when($owner !== null, fn ($o) => $o->orWhere('foods.submitted_by', $owner)));
+    }
+
+    /**
+     * Validation: an approved food the caller may use (shared, or her nutritionist's own private one). With
+     * `$keepInPlanId`, a food already in that plan is also accepted, so a plan edited after a patient transfer
+     * keeps a private food it already had; the same food cannot be added to any other plan.
+     */
+    public static function usableRule(?int $keepInPlanId = null): Exists
+    {
+        $owner = Kitchen::ownerId(Auth::user());
+
+        return Rule::exists('foods', 'id')->where(fn ($q) => $q->where('status', 'approved')->where(fn ($w) => $w
+            ->where('is_private', false)
+            ->when($owner !== null, fn ($o) => $o->orWhere('submitted_by', $owner))
+            ->when($keepInPlanId !== null, fn ($o) => $o->orWhereIn('id', fn ($in) => $in->select('meal_items.food_id')->from('meal_items')
+                ->join('meals', 'meals.id', '=', 'meal_items.meal_id')
+                ->where('meals.meal_plan_id', $keepInPlanId)))));
     }
 
     /** Only what's publicly searchable — BR-5. */

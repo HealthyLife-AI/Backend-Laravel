@@ -5,6 +5,7 @@ namespace App\Services\Progress;
 use App\Exceptions\Ai\AiGenerationException;
 use App\Models\PatientCheckin;
 use App\Models\Subscriber;
+use App\Models\User;
 use App\Models\WeightInsight;
 use App\Services\Adherence\AdherenceService;
 use App\Services\Ai\OpenAiCompatibleClient;
@@ -13,6 +14,7 @@ use App\Support\ArabicCount;
 use App\Support\ArabicText;
 use App\Support\ClinicDay;
 use App\Support\Digits;
+use App\Support\RegionalCountry;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 
@@ -99,6 +101,8 @@ class WeightInsightService
                 'short_sleep' => app(WellbeingService::class)->shortNights($subscriber, $start, $end) >= (int) config('weight_insight.short_sleep_nights'),
                 // The only personal detail the model gets: the grammatical gender to address the patient in.
                 'gender' => $this->gender($subscriber),
+                // How the note is worded: Palestinian for a Palestinian nutritionist's patient, Modern Standard Arabic otherwise.
+                'dialect' => $this->dialect($subscriber),
             ],
         ];
     }
@@ -209,7 +213,7 @@ class WeightInsightService
 
         try {
             $reply = $this->llm->chatJson([
-                ['role' => 'system', 'content' => $this->systemPrompt()],
+                ['role' => 'system', 'content' => $this->systemPrompt((string) ($facts['dialect'] ?? 'ps'))],
                 ['role' => 'user', 'content' => json_encode($facts, JSON_UNESCAPED_UNICODE)],
             ], ['max_completion_tokens' => 600], ['feature' => 'weight_insight', 'nutritionist_id' => $subscriber?->nutritionist_id, 'subscriber_id' => $subscriber?->id]);
         } catch (AiGenerationException $e) {
@@ -249,7 +253,8 @@ class WeightInsightService
             return [null, 'empty'];
         }
 
-        $closing = (string) config('weight_insight.closing_ar');
+        $msa = ($facts['dialect'] ?? 'ps') === 'msa';
+        $closing = (string) config($msa ? 'weight_insight.closing_msa' : 'weight_insight.closing_ar');
         if (! str_ends_with($text, $closing)) {
             $text = rtrim($text).' '.$closing;
         }
@@ -262,7 +267,7 @@ class WeightInsightService
             return [null, 'rejected_digit'];
         }
 
-        $dialect = $this->dialectWord($text);
+        $dialect = $this->dialectWord($text, $msa);
         if ($dialect !== null) {
             return [null, "rejected_dialect:{$dialect}"];
         }
@@ -310,11 +315,11 @@ class WeightInsightService
      * An Egyptian form ("ده", "كده", "إزاي") used as a word, with at most a و / ف in front ("وده").
      * Exact on purpose: no other prefix or suffix, so "بدي" (Levantine "I want") is not "دي".
      */
-    private function dialectWord(string $text): ?string
+    private function dialectWord(string $text, bool $msa = false): ?string
     {
         $haystack = $this->bare($text);
 
-        foreach ((array) config('weight_insight.dialect_blocklist') as $word) {
+        foreach ([...(array) config('weight_insight.dialect_blocklist'), ...($msa ? (array) config('weight_insight.dialect_blocklist_msa') : [])] as $word) {
             $needle = preg_quote($this->bare($word), '/');
 
             if (preg_match('/(?<![\p{L}\p{N}])[وف]?'.$needle.'(?![\p{L}\p{N}])/u', $haystack) === 1) {
@@ -323,6 +328,14 @@ class WeightInsightService
         }
 
         return null;
+    }
+
+    /** ps | msa: Palestinian dialect only for the patient of a Palestinian nutritionist. */
+    private function dialect(Subscriber $subscriber): string
+    {
+        $country = User::query()->whereKey($subscriber->nutritionist_id)->value('country') ?: RegionalCountry::default();
+
+        return $country === 'PS' ? 'ps' : 'msa';
     }
 
     /** male | female | unknown: the grammatical gender the patient is addressed in. */
@@ -355,7 +368,8 @@ class WeightInsightService
     public function fallbackText(array $facts): string
     {
         $change = (float) $facts['change_kg'];
-        $phrases = (array) config('weight_insight.change_phrase');
+        $msa = ($facts['dialect'] ?? 'ps') === 'msa';
+        $phrases = (array) config($msa ? 'weight_insight.change_phrase_msa' : 'weight_insight.change_phrase');
 
         $phrase = $change == 0.0
             ? $phrases['flat']
@@ -369,7 +383,7 @@ class WeightInsightService
 
         $gender = in_array($facts['gender'] ?? null, ['male', 'female'], true) ? $facts['gender'] : 'unknown';
 
-        return strtr((string) config("weight_insight.fallback.{$key}.{$gender}"), [':change' => $phrase, ':days' => ArabicCount::days((int) $facts['days'])]);
+        return strtr((string) config(($msa ? 'weight_insight.fallback_msa' : 'weight_insight.fallback').".{$key}.{$gender}"), [':change' => $phrase, ':days' => ArabicCount::days((int) $facts['days'])]);
     }
 
     /**
@@ -399,9 +413,9 @@ class WeightInsightService
         return false;
     }
 
-    private function systemPrompt(): string
+    private function systemPrompt(string $dialect = 'ps'): string
     {
-        return <<<'PROMPT'
+        $prompt = <<<'PROMPT'
             You write a short note for a patient of a nutritionist, in Arabic, explaining why their weight changed.
 
             You are given computed facts as JSON. Use ONLY these facts. Do not compute, estimate or add anything.
@@ -431,6 +445,21 @@ class WeightInsightService
             Never give medical advice, never name a disease, medicine or diagnosis, never mention calories,
             never blame the patient, never promise a result.
             PROMPT;
+
+        if ($dialect !== 'msa') {
+            return $prompt;
+        }
+
+        return strtr($prompt, [
+            '- Palestinian Levantine Arabic, as spoken in Palestine (e.g. هاد، هيك، كتير، بيطلع، بدك). NO Egyptian forms at all:
+              never ده، دي، كده، إزاي، عشان كده.' => '- Modern Standard Arabic (فصحى مبسّطة), neutral and warm, with no dialect at all: never هاد، هيك، كتير، بيطلع، بدك
+              and never ده، دي، كده، إزاي، عشان كده.',
+            'وأخصائيتك بتتابع معك.' => 'وأخصائيتك تتابع معك.',
+            'masculine forms (كمّل، ما تقلق)' => 'masculine forms (واصل، لا تقلق)',
+            'feminine forms (كمّلي، ما تقلقي)' => 'feminine forms (واصلي، لا تقلقي)',
+            '(use "خلّينا نكمّل")' => '(use "لنواصل")',
+            '"حوالي X كغ"' => '"نحو X كغ"',
+        ]);
     }
 
     /**

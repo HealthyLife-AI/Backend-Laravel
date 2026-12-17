@@ -234,7 +234,7 @@ class WellbeingTest extends TestCase
 
     public function test_only_a_boolean_reaches_the_model_and_the_version_moved(): void
     {
-        $this->assertSame(3, config('weight_insight.text_version'), 'bumped for the new fact');
+        $this->assertSame(4, config('weight_insight.text_version'), 'bumped for the new fact');
 
         $this->windowReadings();
         foreach ([2, 3, 4] as $d) {
@@ -263,7 +263,7 @@ class WellbeingTest extends TestCase
         WeightInsight::query()->update(['text_version' => 2, 'text_ar' => 'قديم']);
 
         $this->getJson("/api/v1/clients/{$this->subscriber->id}/weight-insight", $this->nutritionistToken)->assertOk()->assertJsonPath('insight.text_ar', fn ($t) => $t !== 'قديم');
-        $this->assertSame(3, (int) WeightInsight::first()->text_version);
+        $this->assertSame(4, (int) WeightInsight::first()->text_version);
     }
 
     // ---- morning reminder ----------------------------------------------------------------------------------------------
