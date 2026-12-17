@@ -29,6 +29,7 @@ class FoodController extends Controller
 
         $foods = Food::query()
             ->approved()
+            ->usable()
             // «مطبخي»: her starred foods first, for her and her patients; `kitchen=1` shows only those. Before search(),
             // whose own ordering (relevance) then applies within each group.
             ->when($owner !== null && $request->boolean('kitchen'), fn ($q) => $q->whereIn('foods.id', KitchenFood::query()->where('nutritionist_id', $owner)->select('food_id')))
@@ -99,6 +100,7 @@ class FoodController extends Controller
     {
         $foods = Food::query()
             ->approved()
+            ->usable()
             ->whereIn('foods.id', KitchenFood::query()->where('nutritionist_id', $request->user()->id)->select('food_id'))
             ->orderByDesc(KitchenFood::query()->select('created_at')->whereColumn('food_id', 'foods.id')->where('nutritionist_id', $request->user()->id)->limit(1))
             ->paginate($request->integer('per_page', 20));

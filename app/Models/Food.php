@@ -235,6 +235,14 @@ class Food extends Model
         $query->where('foods.is_private', false);
     }
 
+    /** What the caller may START using (search, kitchen, new plans): the shared catalogue plus her own nutritionist's private foods. */
+    public function scopeUsable(Builder $query): void
+    {
+        $owner = Kitchen::ownerId(Auth::user());
+
+        $query->where(fn (Builder $q) => $q->where('foods.is_private', false)->when($owner !== null, fn ($o) => $o->orWhere('foods.submitted_by', $owner)));
+    }
+
     /** Validation: an approved food the caller may use (shared, or her nutritionist's own private one). */
     public static function usableRule(): Exists
     {
