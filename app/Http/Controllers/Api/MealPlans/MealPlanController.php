@@ -353,11 +353,14 @@ class MealPlanController extends Controller
             // Phase 4, B6: soft cost / preparation preferences for the draft. Off unless sent.
             'prefer_economical' => ['sometimes', 'boolean'],
             'prefer_easy_prep' => ['sometimes', 'boolean'],
+            // «من مطبخي فقط»: draft from the foods in her kitchen; a slot with fewer than three of them is topped up from the catalogue.
+            'only_kitchen' => ['sometimes', 'boolean'],
         ]);
 
         $plan = $this->aiDraft->generateDraft($subscriber, request()->user(), $approved['approved_calories'] ?? null, [
             'prefer_economical' => (bool) ($approved['prefer_economical'] ?? false),
             'prefer_easy_prep' => (bool) ($approved['prefer_easy_prep'] ?? false),
+            'only_kitchen' => (bool) ($approved['only_kitchen'] ?? false),
         ]);
 
         // An allergy the patient proposed is not used until approved: say so before the plan is approved.
@@ -373,8 +376,17 @@ class MealPlanController extends Controller
             ];
         }
 
+        // «من مطبخي فقط»: which slots had too few of her foods, and every catalogue food that was used instead.
+        $kitchen = null;
+        if ($approved['only_kitchen'] ?? false) {
+            $kitchen = $this->aiDraft->kitchenReport;
+            if ($kitchen['short_slots'] !== []) {
+                $warnings[] = 'kitchen_too_few';
+            }
+        }
+
         $response = $this->present($plan, $subscriber)->response();
-        $response->setData(['warnings' => $warnings, 'ai_limit' => $limit] + $response->getData(true));
+        $response->setData(['warnings' => $warnings, 'ai_limit' => $limit] + ($kitchen === null ? [] : ['kitchen' => $kitchen]) + $response->getData(true));
 
         return $response;
     }

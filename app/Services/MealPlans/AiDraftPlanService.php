@@ -6,6 +6,7 @@ use App\Exceptions\Ai\AiGenerationException;
 use App\Models\Food;
 use App\Models\FoodRegionalCost;
 use App\Models\HealthProfile;
+use App\Models\KitchenFood;
 use App\Models\MealPlan;
 use App\Models\PatientFoodPreference;
 use App\Models\Subscriber;
@@ -87,6 +88,26 @@ class AiDraftPlanService
 
     /** The drafting nutritionist's country and the regional cost rows for it (food id => tier); set per draft. */
     private string $costCountry = 'PS';
+
+    /** «من مطبخي فقط»: the option is on for this draft. */
+    private bool $onlyKitchen = false;
+
+    /** @var array<int, true> food id => true: the drafting nutritionist's kitchen */
+    private array $kitchenIds = [];
+
+    /** @var list<string> Slots with fewer than MIN_KITCHEN_PER_SLOT kitchen foods: the catalogue may fill them. */
+    private array $shortSlots = [];
+
+    /**
+     * What the last draft did with her kitchen: the short slots, and every catalogue food that ended up in the
+     * plan (planned or alternative) with the meal it is in. Empty unless the option was on.
+     *
+     * @var array{short_slots: list<string>, catalogue_items: list<array{meal: string, food_id: int, role: string}>}
+     */
+    public array $kitchenReport = ['short_slots' => [], 'catalogue_items' => []];
+
+    /** A slot needs this many kitchen foods (one planned, two alternatives) before the catalogue is left out of it. */
+    private const MIN_KITCHEN_PER_SLOT = 3;
 
     /** True when the last draft skipped the model because the nutritionist reached the monthly cap. */
     public bool $limitReached = false;
@@ -188,6 +209,15 @@ class AiDraftPlanService
             'easy_prep' => (bool) ($options['prefer_easy_prep'] ?? false),
         ];
 
+        $this->onlyKitchen = (bool) ($options['only_kitchen'] ?? false);
+        $this->kitchenReport = ['short_slots' => [], 'catalogue_items' => []];
+        if ($this->onlyKitchen) {
+            $safeFoods = $this->restrictToKitchen($safeFoods, $creator, $subscriber);
+        } else {
+            $this->kitchenIds = [];
+            $this->shortSlots = [];
+        }
+
         $meals = null;
 
         // The monthly cap: a nutritionist at it gets the rule-based draft (the same fallback as a provider outage),
@@ -208,6 +238,10 @@ class AiDraftPlanService
             $meals = $this->generateRuleBasedMeals($this->tagPreferred($safeFoods, $softTags), $dailyCalories);
         }
 
+        if ($this->onlyKitchen) {
+            $this->kitchenReport = $this->reportKitchenUse($meals);
+        }
+
         // The draft carries the target it was actually built to, so the
         // designer's ring and the per-meal split agree with the plan in
         // front of her the moment it loads.
@@ -220,6 +254,71 @@ class AiDraftPlanService
         $plan->forceFill(['is_ai_fallback' => $isFallback])->save();
 
         return $plan;
+    }
+
+    /**
+     * «من مطبخي فقط»: the menu is her kitchen (the allergy and slot rules have already run on $safeFoods). For every
+     * slot with fewer than three kitchen foods that suit it, the catalogue tops it up: only that slot may use those
+     * foods (validateLlmItem, rankByCalorieFit), and the response lists them.
+     *
+     * @param  Collection<int, Food>  $safeFoods
+     * @return Collection<int, Food>
+     */
+    private function restrictToKitchen(Collection $safeFoods, User $creator, Subscriber $subscriber): Collection
+    {
+        $owner = $creator->hasRole('nutritionist') ? $creator->id : $subscriber->nutritionist_id;
+        $this->kitchenIds = array_fill_keys(KitchenFood::query()->where('nutritionist_id', $owner)->pluck('food_id')->all(), true);
+
+        $mine = $safeFoods->filter(fn (Food $food) => isset($this->kitchenIds[$food->id]));
+        $others = $safeFoods->reject(fn (Food $food) => isset($this->kitchenIds[$food->id]));
+        $fits = fn (Food $food, string $slot): bool => $food->meal_slots === null || in_array($slot, $food->meal_slots, true);
+
+        $this->shortSlots = [];
+        $pool = $mine->keyBy('id');
+
+        foreach (array_keys(self::MEAL_CALORIE_SHARE) as $slot) {
+            $have = $mine->filter(fn (Food $food) => $fits($food, $slot))->count();
+
+            if ($have >= self::MIN_KITCHEN_PER_SLOT) {
+                continue;
+            }
+
+            $this->shortSlots[] = $slot;
+            foreach ($this->menuFor($others->filter(fn (Food $food) => $fits($food, $slot)))->take(self::MIN_KITCHEN_PER_SLOT - $have) as $food) {
+                $pool->put($food->id, $food);
+            }
+        }
+
+        return $pool->values();
+    }
+
+    /** May this food be used in this meal? Always, unless her kitchen is the only source and the slot is not short. */
+    private function allowedInSlot(int $foodId, string $mealName): bool
+    {
+        return ! $this->onlyKitchen || isset($this->kitchenIds[$foodId]) || in_array($mealName, $this->shortSlots, true);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $meals
+     * @return array{short_slots: list<string>, catalogue_items: list<array{meal: string, food_id: int, role: string}>}
+     */
+    private function reportKitchenUse(array $meals): array
+    {
+        $outside = [];
+        foreach ($meals as $meal) {
+            foreach ($meal['items'] as $item) {
+                if (! isset($this->kitchenIds[$item['food_id']])) {
+                    $outside[] = ['meal' => $meal['name'], 'food_id' => $item['food_id'], 'role' => 'planned'];
+                }
+                foreach ($item['alternatives'] ?? [] as $alternative) {
+                    if (! isset($this->kitchenIds[$alternative['food_id']])) {
+                        $outside[] = ['meal' => $meal['name'], 'food_id' => $alternative['food_id'], 'role' => 'alternative'];
+                    }
+                }
+            }
+        }
+
+        return ['short_slots' => $this->shortSlots, 'catalogue_items' => $outside];
     }
 
     /**
@@ -509,6 +608,8 @@ class AiDraftPlanService
     {
         return $safeFoods
             ->sortBy(fn (Food $food) => [
+                // «من مطبخي فقط»: her foods make the menu before anything else.
+                $this->onlyKitchen && ! isset($this->kitchenIds[$food->id]) ? 1 : 0,
                 // Phase 4, B6: a ticked cost / preparation preference decides who makes the menu at all.
                 $this->tagScore($food, $softTags),
                 match (true) {
@@ -529,6 +630,7 @@ class AiDraftPlanService
         // Phase 4, B6: a tag column only for a preference that was ticked, so nothing else new reaches the model.
         $withCost = (bool) ($softTags['economical'] ?? false);
         $withPrep = (bool) ($softTags['easy_prep'] ?? false);
+        $withKitchen = $this->onlyKitchen;
 
         // Compact rows, one array per food, in the order of food_columns.
         // meal_slots rides along as single-letter codes (see systemPrompt
@@ -546,7 +648,7 @@ class AiDraftPlanService
             round((float) $food->carbs_g_per_100g, 1),
             round((float) $food->fat_g_per_100g, 1),
             $this->mealSlotCode($food->meal_slots),
-        ], $withCost ? [$this->costOf($food)] : [], $withPrep ? [$food->prep_level] : []))->values()->all();
+        ], $withCost ? [$this->costOf($food)] : [], $withPrep ? [$food->prep_level] : [], $withKitchen ? [isset($this->kitchenIds[$food->id]) ? 1 : 0] : []))->values()->all();
 
         $mealTargets = [];
         foreach (self::MEAL_CALORIE_SHARE as $mealName => $share) {
@@ -580,9 +682,17 @@ class AiDraftPlanService
         $payload = [
             'daily_calorie_target' => $dailyCalories,
             'meal_calorie_targets' => $mealTargets,
-            'food_columns' => array_merge(['id', 'name', 'kcal_per_100g', 'protein_g_per_100g', 'carbs_g_per_100g', 'fat_g_per_100g', 'meal_slots'], $withCost ? ['cost_tier'] : [], $withPrep ? ['prep_level'] : []),
+            'food_columns' => array_merge(['id', 'name', 'kcal_per_100g', 'protein_g_per_100g', 'carbs_g_per_100g', 'fat_g_per_100g', 'meal_slots'], $withCost ? ['cost_tier'] : [], $withPrep ? ['prep_level'] : [], $withKitchen ? ['in_kitchen'] : []),
             'available_foods' => $foods,
         ];
+
+        if ($withKitchen) {
+            // HARD, and checked after the answer (validateLlmItem): her kitchen only, the catalogue just where she has too few.
+            $payload = ['kitchen' => [
+                'rule' => 'Use ONLY foods with in_kitchen = 1. A food with in_kitchen = 0 may be used only in a meal listed in catalogue_allowed_only_in. An answer that breaks this is rejected.',
+                'catalogue_allowed_only_in' => $this->shortSlots,
+            ]] + $payload;
+        }
 
         if ($withCost || $withPrep) {
             // SOFT: the system prompt says so; null in a tag column means "not reviewed".
@@ -781,6 +891,12 @@ class AiDraftPlanService
             return null;
         }
 
+        if (! $this->allowedInSlot($foodId, $mealName)) {
+            $problem = 'food_not_in_the_kitchen';
+
+            return null;
+        }
+
         if (! is_numeric($quantity) || $quantity < 10 || $quantity > 500) {
             $problem = 'quantity_out_of_range';
 
@@ -861,6 +977,7 @@ class AiDraftPlanService
         return $foods
             ->reject(fn (Food $food) => in_array($food->id, $excludeFoodIds, true))
             ->reject(fn (Food $food) => $food->meal_slots !== null && ! in_array($mealName, $food->meal_slots, true))
+            ->reject(fn (Food $food) => ! $this->allowedInSlot($food->id, $mealName))
             ->map(function (Food $food) use ($mealTarget) {
                 $caloriesPer100g = (float) $food->calories_per_100g;
                 if ($caloriesPer100g <= 0) {

@@ -1265,8 +1265,16 @@ that predate the column.
 
 ### `POST /clients/{id}/meal-plans/ai-draft`
 
-F-5 (PRD, P1) — "Suggest a starting plan." No request body; the client's
-`HealthProfile` (calorie target, allergies) drives it.
+F-5 (PRD, P1) — "Suggest a starting plan." The body is optional; the client's
+`HealthProfile` (calorie target, allergies) drives it. Optional booleans:
+`prefer_economical`, `prefer_easy_prep` (soft preferences) and
+**`only_kitchen`** («من مطبخي فقط»): draft from the foods in her kitchen
+(`PUT /foods/{id}/kitchen`) only. Allergen and meal-slot rules still apply to
+them. A slot (breakfast, snack, lunch, dinner) with fewer than **three** of her
+foods that suit it is topped up from the catalogue, for that slot only, and the
+response says so: `warnings` gains `kitchen_too_few` and the body gains
+`"kitchen": { "short_slots": ["breakfast"], "catalogue_items": [{ "meal": "breakfast", "food_id": 12, "role": "planned" }] }`
+(`role` is `planned` or `alternative`). With the option off, nothing changes.
 
 Two generation paths, both producing the identical response shape (see
 `AiDraftPlanService`'s docblock):
