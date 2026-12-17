@@ -43,8 +43,9 @@ return [
      * version is regenerated on its next read (the old texts may carry wording the rules now refuse).
      * 2: Palestinian dialect, qualitative figures, addressed by gender.
      * 3: the short_sleep fact (Phase 4).
+     * 4: Modern Standard Arabic for every country except Palestine (`dialect` fact: ps | msa).
      */
-    'text_version' => 3,
+    'text_version' => 4,
 
     /** A night under this many hours of sleep is a short night. */
     'short_sleep_hours' => 6,
@@ -58,6 +59,15 @@ return [
      * prefix or suffix, so Levantine words that contain them ("بدي") are left alone.
      */
     'dialect_blocklist' => ['ده', 'دي', 'كده', 'إزاي', 'عشان كده'],
+
+    /**
+     * Outside Palestine the note is Modern Standard Arabic: the Egyptian forms above are refused too, and so are
+     * the Levantine ones below (exact words, optionally after و / ف), so a reply in the Palestinian dialect is
+     * thrown away for the fixed MSA text.
+     */
+    'dialect_blocklist_msa' => ['هاد', 'هاي', 'هيك', 'كتير', 'بدك', 'بدي', 'شو', 'ليش', 'هلق', 'بيطلع', 'بينزل', 'بيكون', 'بيمشي', 'بتتابع', 'خلّينا', 'مش', 'ما تقلق', 'ما تقلقي', 'برّا'],
+
+    'closing_msa' => 'وأخصائيتك تتابع معك.',
 
     /** A reply containing any of these (substring) is rejected. No medical, diagnostic or calorie talk. */
     'blocklist' => ['دواء', 'أدوية', 'ادوية', 'أدويت', 'مرض', 'سكري', 'سكر', 'ضغط', 'تشخيص', 'سعرة', 'سعرات', 'علاج', 'كالوري'],
@@ -84,6 +94,31 @@ return [
             'female' => ':change خلال :days. الوزن بيتأثر بأشياء كتير غير الأكل، فالمهم الاتجاه على المدى الطويل. وأخصائيتك بتتابع معك.',
             'unknown' => ':change خلال :days. الوزن بيتأثر بأشياء كتير غير الأكل، فالمهم الاتجاه على المدى الطويل. وأخصائيتك بتتابع معك.',
         ],
+    ],
+
+    /** The fixed texts for Modern Standard Arabic (every country except Palestine). Same placeholders as `fallback`. */
+    'fallback_msa' => [
+        'water_fluctuation' => [
+            'male' => ':change خلال :days. هذا التغيّر يكون عادةً من الماء والملح، ويرتفع وينخفض من يوم إلى آخر، فلا تقلق منه. وأخصائيتك تتابع معك.',
+            'female' => ':change خلال :days. هذا التغيّر يكون عادةً من الماء والملح، ويرتفع وينخفض من يوم إلى آخر، فلا تقلقي منه. وأخصائيتك تتابع معك.',
+            'unknown' => ':change خلال :days. هذا التغيّر يكون عادةً من الماء والملح، ويرتفع وينخفض من يوم إلى آخر، فلا داعي للقلق. وأخصائيتك تتابع معك.',
+        ],
+        'consistent' => [
+            'male' => ':change خلال :days، وهذا يتوافق مع التزامك بالخطة. واصل على النهج نفسه. وأخصائيتك تتابع معك.',
+            'female' => ':change خلال :days، وهذا يتوافق مع التزامك بالخطة. واصلي على النهج نفسه. وأخصائيتك تتابع معك.',
+            'unknown' => ':change خلال :days، وهذا يتوافق مع التزامك بالخطة. لنواصل على النهج نفسه. وأخصائيتك تتابع معك.',
+        ],
+        'neutral' => [
+            'male' => ':change خلال :days. يتأثر الوزن بأمور كثيرة غير الطعام، والمهم هو الاتجاه على المدى الطويل. وأخصائيتك تتابع معك.',
+            'female' => ':change خلال :days. يتأثر الوزن بأمور كثيرة غير الطعام، والمهم هو الاتجاه على المدى الطويل. وأخصائيتك تتابع معك.',
+            'unknown' => ':change خلال :days. يتأثر الوزن بأمور كثيرة غير الطعام، والمهم هو الاتجاه على المدى الطويل. وأخصائيتك تتابع معك.',
+        ],
+    ],
+
+    'change_phrase_msa' => [
+        'down' => 'انخفض وزنك نحو :kg كغ',
+        'up' => 'ارتفع وزنك نحو :kg كغ',
+        'flat' => 'وزنك ثابت تقريبًا',
     ],
 
     'change_phrase' => [
