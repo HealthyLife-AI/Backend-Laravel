@@ -338,6 +338,8 @@ class DemoSeedTest extends TestCase
         // Someone signs in on a real phone: the account now has a token.
         $user->forceFill(['fcm_token' => 'tok-demo-phone'])->save();
         $this->fakePush();
+        // Midday in the clinic zone: the push must not depend on the hour CI happens to run in (quiet hours).
+        $this->travelTo(now()->utc()->setTime(10, 0));
 
         $row = app(NotificationService::class)->notify($user, 'system', 'follow_up_resumed');
 
