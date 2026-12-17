@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Recipes;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RecipeResource;
+use App\Models\Food;
 use App\Models\Recipe;
 use App\Services\Recipes\RecipePhotoService;
 use Illuminate\Http\JsonResponse;
@@ -33,6 +34,15 @@ class RecipePhotoController extends Controller
     public function show(Recipe $recipe): StreamedResponse
     {
         abort_if($recipe->photo_path === null, 404);
+
+        return Storage::disk('recipes')->response($recipe->photo_path, null, ['Cache-Control' => 'private, max-age=86400']);
+    }
+
+    /** Through the food, whose visibility scope already decides who may see it (including after a transfer). */
+    public function forFood(Food $food): StreamedResponse
+    {
+        $recipe = $food->recipe;
+        abort_if($recipe === null || $recipe->photo_path === null, 404);
 
         return Storage::disk('recipes')->response($recipe->photo_path, null, ['Cache-Control' => 'private, max-age=86400']);
     }

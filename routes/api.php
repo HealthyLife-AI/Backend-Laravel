@@ -272,6 +272,10 @@ Route::prefix('v1')->name('api.')->group(function () {
         ->middleware(['jwt', 'consent'])
         ->name('foods.search');
 
+    // A recipe's photo for whoever may see its food (the owner, a patient with it in a plan, her nutritionist).
+    Route::get('foods/{food}/recipe-photo', [RecipePhotoController::class, 'forFood'])
+        ->middleware(['jwt', 'consent'])->whereNumber('food')->name('foods.recipe-photo');
+
     // Operational diagnostics — admin only. They report which credentials
     // and jobs are configured on this deployment (never the secrets, never
     // client data), which is the operator's business: a nutritionist or a

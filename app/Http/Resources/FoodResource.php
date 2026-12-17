@@ -50,6 +50,8 @@ class FoodResource extends JsonResource
             'in_kitchen' => Kitchen::has(Auth::user(), $this->id),
             // fix/ai-draft-meal-slots: null = any slot, [] = never drafted, [...] = only those slots.
             'meal_slots' => $this->meal_slots,
+            // Additive: true when this food is a recipe (null when the relation was not loaded).
+            'is_recipe' => $this->relationLoaded('recipe') ? $this->recipe !== null : null,
             $this->mergeWhen($isAdmin && $this->relationLoaded('allRegionalCosts'), fn () => [
                 'regional_costs' => $this->allRegionalCosts->map(fn ($row) => [
                     'country' => $row->country,

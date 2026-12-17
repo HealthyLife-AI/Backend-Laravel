@@ -28,6 +28,8 @@ class MealItemResource extends JsonResource
             'cost_tier' => $this->relationLoaded('food') ? $this->food?->costTier() : null,
             'prep_level' => $this->relationLoaded('food') ? $this->food?->prep_level : null,
             'macros' => $macros,
+            // Additive: set when the item's food is a recipe, so the app can show the steps and ingredients.
+            'recipe' => $this->relationLoaded('food') && $this->food?->recipe !== null ? new RecipeSummaryResource($this->food->recipe) : null,
             // BR-4: every planned item ships its permitted alternatives
             // inline — the client app (S3-04) and the plan designer both
             // need "this item, here's what it can be swapped for" as one
