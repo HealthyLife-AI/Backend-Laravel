@@ -19,7 +19,10 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\AuthenticatesForApi;
 use Tests\TestCase;
 
@@ -392,7 +395,7 @@ class WeightInsightTest extends TestCase
 
             return count($messages) === 2
                 && $messages[0]['role'] === 'system' && $messages[1]['role'] === 'user'
-                && array_keys($facts) === ['change_kg', 'days', 'adherence_percent', 'logged_days', 'off_plan_meals', 'high_sodium_logs', 'checkins', 'likely_water_fluctuation', 'consistent_with_plan', 'short_sleep', 'gender']
+                && array_keys($facts) === ['change_kg', 'days', 'adherence_percent', 'logged_days', 'off_plan_meals', 'high_sodium_logs', 'checkins', 'likely_water_fluctuation', 'consistent_with_plan', 'short_sleep', 'gender', 'dialect']
                 && $facts['change_kg'] === -1.2 && $facts['days'] === 14;
         });
     }
@@ -415,6 +418,51 @@ class WeightInsightTest extends TestCase
 
         $this->assertSame($text, $insight['text_ar']);
         $this->assertFalse($insight['is_fallback']);
+    }
+
+    public function test_a_palestinian_nutritionists_patient_keeps_the_palestinian_wording(): void
+    {
+        $this->nutritionist->forceFill(['country' => 'PS'])->save();
+        $this->fourteenDays();
+
+        $this->assertSame('ps', $this->facts()['facts']['dialect']);
+        $this->assertStringContainsString('بتتابع معك', app(WeightInsightService::class)->fallbackText($this->facts()['facts']));
+    }
+
+    public function test_every_other_country_gets_modern_standard_arabic(): void
+    {
+        $this->nutritionist->forceFill(['country' => 'KW'])->save();
+        $this->fourteenDays();
+        $facts = $this->facts()['facts'];
+
+        $this->assertSame('msa', $facts['dialect']);
+
+        foreach (['male', 'female', 'unknown'] as $gender) {
+            $text = app(WeightInsightService::class)->fallbackText([...$facts, 'gender' => $gender, 'likely_water_fluctuation' => true]);
+            $this->assertStringEndsWith('وأخصائيتك تتابع معك.', $text);
+            foreach (['هاد', 'بيكون', 'كتير', 'بتتابع', 'ما تقلق'] as $levantine) {
+                $this->assertStringNotContainsString($levantine, $text);
+            }
+        }
+    }
+
+    public function test_a_levantine_reply_for_a_kuwaiti_patient_is_thrown_away(): void
+    {
+        $this->nutritionist->forceFill(['country' => 'KW'])->save();
+
+        $bad = $this->insightFor('انخفض وزنك حوالي 1.2 كغ خلال 14 يومًا، وهاد طبيعي. وأخصائيتك تتابع معك.');
+        $this->assertTrue($bad['is_fallback']);
+        $this->assertStringStartsWith('rejected_dialect', $bad['fallback_reason']);
+
+    }
+
+    public function test_a_clean_msa_reply_for_a_kuwaiti_patient_is_kept(): void
+    {
+        $this->nutritionist->forceFill(['country' => 'KW'])->save();
+
+        $good = $this->insightFor('انخفض وزنك حوالي 1.2 كغ خلال 14 يومًا، وهذا يتوافق مع التزامك بالخطة. وأخصائيتك تتابع معك.');
+
+        $this->assertFalse($good['is_fallback'], (string) $good['fallback_reason']);
     }
 
     public function test_the_closing_sentence_is_added_when_the_model_leaves_it_out(): void
@@ -444,7 +492,7 @@ class WeightInsightTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('rejectedReplies')]
+    #[DataProvider('rejectedReplies')]
     public function test_a_bad_reply_is_replaced_by_the_fallback(string $reply): void
     {
         $insight = $this->insightFor($reply);
@@ -499,7 +547,7 @@ class WeightInsightTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('rejectionReasons')]
+    #[DataProvider('rejectionReasons')]
     public function test_the_reason_for_the_fallback_is_stored_and_shown_to_the_nutritionist(string $reply, string $reason): void
     {
         $insight = $this->insightFor($reply);
@@ -548,10 +596,10 @@ class WeightInsightTest extends TestCase
 
     public function test_the_reason_is_logged_like_the_other_ai_suggestions(): void
     {
-        \Illuminate\Support\Facades\Log::spy();
+        Log::spy();
         $this->insightFor('ممكن بسبب دواء جديد. وأخصائيتك بتتابع معك.');
 
-        \Illuminate\Support\Facades\Log::shouldHaveReceived('info')->withArgs(fn ($message, $context = []) => str_contains($message, 'Weight insight') && ($context['reason'] ?? null) === 'rejected_blocklist:دواء')->once();
+        Log::shouldHaveReceived('info')->withArgs(fn ($message, $context = []) => str_contains($message, 'Weight insight') && ($context['reason'] ?? null) === 'rejected_blocklist:دواء')->once();
     }
 
     // ---- the blocklist matches words, not letters ------------------------------------------------------
@@ -600,7 +648,7 @@ class WeightInsightTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('blocklistCases')]
+    #[DataProvider('blocklistCases')]
     public function test_the_blocklist_matches_whole_words_only(string $text, bool $blocked): void
     {
         $result = app(WeightInsightService::class)->evaluate($text.'. '.config('weight_insight.closing_ar'), ['change_kg' => -1.2, 'days' => 14]);
@@ -674,7 +722,7 @@ class WeightInsightTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('numberCases')]
+    #[DataProvider('numberCases')]
     public function test_only_the_change_and_the_days_may_appear_as_numbers(string $text, bool $rejected): void
     {
         // Facts that DO hold the other numbers: they were allowed before, and must not be now.
@@ -721,7 +769,7 @@ class WeightInsightTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('dialectCases')]
+    #[DataProvider('dialectCases')]
     public function test_egyptian_forms_send_the_reply_to_the_fallback(string $text, bool $rejected): void
     {
         $result = app(WeightInsightService::class)->evaluate($text.'. '.config('weight_insight.closing_ar'), ['change_kg' => -1.2, 'days' => 14]);
@@ -861,7 +909,7 @@ class WeightInsightTest extends TestCase
             ->push($this->reply('نزل وزنك حوالي 1.2 كغ، وهاد طبيعي. وأخصائيتك بتتابع معك.'))]);
 
         $this->getJson($this->url(), $this->nutritionistToken)->assertOk();
-        $this->assertSame(3, (int) WeightInsight::first()->text_version, 'new rows carry the current version');
+        $this->assertSame(4, (int) WeightInsight::first()->text_version, 'new rows carry the current version');
 
         // What production holds today: an Egyptian text, written before the version existed.
         WeightInsight::query()->update(['text_ar' => 'وده كده طبيعي. وأخصائيتك بتتابع معك.', 'text_version' => 1]);
@@ -871,7 +919,7 @@ class WeightInsightTest extends TestCase
 
         Http::assertSentCount(2);
         $this->assertSame(1, WeightInsight::count());
-        $this->assertSame(3, (int) WeightInsight::first()->text_version);
+        $this->assertSame(4, (int) WeightInsight::first()->text_version);
     }
 
     public function test_the_patient_never_gets_an_old_text(): void
@@ -905,17 +953,17 @@ class WeightInsightTest extends TestCase
         Http::fake(['*' => Http::response($this->reply('نص. وأخصائيتك بتتابع معك.'))]);
         $this->getJson($this->url(), $this->nutritionistToken)->assertOk();
 
-        config(['weight_insight.text_version' => 4]);
+        config(['weight_insight.text_version' => 5]);
         $this->getJson($this->url(), $this->nutritionistToken)->assertOk();
 
         Http::assertSentCount(2);
-        $this->assertSame(4, (int) WeightInsight::first()->text_version);
+        $this->assertSame(5, (int) WeightInsight::first()->text_version);
     }
 
     public function test_the_migration_marks_existing_rows_as_version_one(): void
     {
         $this->fourteenDays();
-        \Illuminate\Support\Facades\DB::table('weight_insights')->insert([
+        DB::table('weight_insights')->insert([
             'subscriber_id' => $this->subscriber->id, 'from_date' => $this->day(14), 'to_date' => $this->day(0), 'facts' => '{}',
             'text_ar' => 'قديم', 'is_fallback' => true, 'generated_at' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
