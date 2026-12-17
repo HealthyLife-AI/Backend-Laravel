@@ -9,6 +9,7 @@ namespace App\Support;
  *
  * - أ إ آ ٱ → ا
  * - ة → ه
+ * - چ → ج, گ → ك, ڤ → ف (Gulf spellings: «مچبوس», «گباب», «ڤيمتو»)
  * - ى → ي
  * - tatweel (ـ) and harakat/diacritics removed
  * - whitespace runs collapsed
@@ -24,7 +25,7 @@ final class ArabicText
         }
 
         $text = preg_replace('/[\x{064B}-\x{065F}\x{0670}\x{0640}]/u', '', $text);
-        $text = strtr($text, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ٱ' => 'ا', 'ة' => 'ه', 'ى' => 'ي']);
+        $text = strtr($text, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ٱ' => 'ا', 'ة' => 'ه', 'ى' => 'ي', 'چ' => 'ج', 'گ' => 'ك', 'ڤ' => 'ف']);
 
         return trim(preg_replace('/\s+/u', ' ', $text));
     }
