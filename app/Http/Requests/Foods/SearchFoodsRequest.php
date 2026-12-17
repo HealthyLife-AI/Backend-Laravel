@@ -23,6 +23,8 @@ class SearchFoodsRequest extends FormRequest
             // Phase 4, B4: the plan designer's chips. Only foods a nutritionist has tagged can match.
             'economical' => ['sometimes', 'boolean'],
             'quick_prep' => ['sometimes', 'boolean'],
+            // «مطبخي»: only the foods in the nutritionist's kitchen (hers, or her patient's nutritionist's).
+            'kitchen' => ['sometimes', 'boolean'],
         ];
     }
 }

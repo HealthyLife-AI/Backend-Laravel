@@ -7,13 +7,15 @@ use App\Http\Requests\Foods\SearchFoodsRequest;
 use App\Http\Requests\Foods\SubmitFoodRequest;
 use App\Http\Resources\FoodResource;
 use App\Models\Food;
+use App\Models\KitchenFood;
 use App\Services\Foods\FoodRegionalCostService;
+use App\Support\Kitchen;
 use App\Support\RegionalCountry;
-use Illuminate\Validation\Rule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Arr;
+use Illuminate\Validation\Rule;
 
 /**
  * FR-25: search the approved food database in Arabic and English.
@@ -23,8 +25,14 @@ class FoodController extends Controller
 {
     public function search(SearchFoodsRequest $request): AnonymousResourceCollection
     {
+        $owner = Kitchen::ownerId($request->user());
+
         $foods = Food::query()
             ->approved()
+            // «مطبخي»: her starred foods first, for her and her patients; `kitchen=1` shows only those. Before search(),
+            // whose own ordering (relevance) then applies within each group.
+            ->when($owner !== null && $request->boolean('kitchen'), fn ($q) => $q->whereIn('foods.id', KitchenFood::query()->where('nutritionist_id', $owner)->select('food_id')))
+            ->when($owner !== null, fn ($q) => $q->orderByRaw('CASE WHEN foods.id IN (SELECT food_id FROM nutritionist_kitchen_foods WHERE nutritionist_id = ?) THEN 0 ELSE 1 END', [$owner]))
             ->search(trim($request->string('q')))
             // The caller's country (a patient's nutritionist's): a query, so pagination counts the right rows.
             ->when($request->boolean('economical'), fn ($q) => $q->costTierIn(RegionalCountry::current(), ['economical']))
@@ -61,6 +69,35 @@ class FoodController extends Controller
         }
 
         return (new FoodResource($food))->response()->setStatusCode(201);
+    }
+
+    /** Her kitchen («مطبخي»), most recently starred first. */
+    public function kitchen(Request $request): AnonymousResourceCollection
+    {
+        $foods = Food::query()
+            ->approved()
+            ->whereIn('foods.id', KitchenFood::query()->where('nutritionist_id', $request->user()->id)->select('food_id'))
+            ->orderByDesc(KitchenFood::query()->select('created_at')->whereColumn('food_id', 'foods.id')->where('nutritionist_id', $request->user()->id)->limit(1))
+            ->paginate($request->integer('per_page', 20));
+
+        return FoodResource::collection($foods);
+    }
+
+    /** Stars a food: idempotent. Only an approved food can be starred. */
+    public function addToKitchen(Request $request, Food $food): JsonResponse
+    {
+        abort_unless($food->status === 'approved', 404);
+
+        KitchenFood::query()->firstOrCreate(['nutritionist_id' => $request->user()->id, 'food_id' => $food->id]);
+
+        return response()->json(['food_id' => $food->id, 'in_kitchen' => true]);
+    }
+
+    public function removeFromKitchen(Request $request, Food $food): JsonResponse
+    {
+        KitchenFood::query()->where('nutritionist_id', $request->user()->id)->where('food_id', $food->id)->delete();
+
+        return response()->json(['food_id' => $food->id, 'in_kitchen' => false]);
     }
 
     /** The caller's own submissions, newest first, with their review status. */
