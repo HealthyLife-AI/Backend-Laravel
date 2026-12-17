@@ -54,6 +54,7 @@ use App\Http\Controllers\Api\Progress\ProgressController;
 use App\Http\Controllers\Api\Progress\WeightInsightController;
 use App\Http\Controllers\Api\QuickRequests\ClientQuickRequestController;
 use App\Http\Controllers\Api\QuickRequests\MyQuickRequestController;
+use App\Http\Controllers\Api\Recipes\RecipeController;
 use App\Http\Controllers\Api\Reports\ClientReportController;
 use App\Http\Controllers\Api\Reports\MyReportController;
 use App\Http\Controllers\Api\System\AiStatusController;
@@ -510,6 +511,12 @@ Route::prefix('v1')->name('api.')->group(function () {
     Route::middleware(['jwt', 'permission:foods.suggest'])->group(function () {
         Route::post('foods', [FoodController::class, 'store'])->name('foods.store');
         Route::post('foods/private', [FoodController::class, 'storePrivate'])->name('foods.store-private');
+        // Recipes: a dish built from ingredients (values and allergens computed).
+        Route::get('recipes', [RecipeController::class, 'index'])->name('recipes.index');
+        Route::post('recipes', [RecipeController::class, 'store'])->name('recipes.store');
+        Route::get('recipes/{recipe}', [RecipeController::class, 'show'])->whereNumber('recipe')->name('recipes.show');
+        Route::put('recipes/{recipe}', [RecipeController::class, 'update'])->whereNumber('recipe')->name('recipes.update');
+        Route::delete('recipes/{recipe}', [RecipeController::class, 'destroy'])->whereNumber('recipe')->name('recipes.destroy');
         Route::get('foods/mine', [FoodController::class, 'mine'])->name('foods.mine');
         // The nutritionist's cost tier for a food in their OWN country (never a country from the request).
         Route::put('foods/{food}/cost', [FoodController::class, 'setCost'])->whereNumber('food')->name('foods.cost');

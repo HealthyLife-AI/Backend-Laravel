@@ -30,6 +30,7 @@ class FoodController extends Controller
         $foods = Food::query()
             ->approved()
             ->usable()
+            ->withoutArchivedRecipes()
             // «مطبخي»: her starred foods first, for her and her patients; `kitchen=1` shows only those. Before search(),
             // whose own ordering (relevance) then applies within each group.
             ->when($owner !== null && $request->boolean('kitchen'), fn ($q) => $q->whereIn('foods.id', KitchenFood::query()->where('nutritionist_id', $owner)->select('food_id')))

@@ -10,6 +10,7 @@ use App\Models\Subscriber;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\AuthenticatesForApi;
 use Tests\TestCase;
 
@@ -57,7 +58,7 @@ class RecipeApiTest extends TestCase
         ];
     }
 
-    private function create(array $extra = [], ?User $as = null): \Illuminate\Testing\TestResponse
+    private function create(array $extra = [], ?User $as = null): TestResponse
     {
         return $this->postJson('/api/v1/recipes', $this->body($extra), $this->bearerFor($as ?? $this->nutritionist));
     }
@@ -84,7 +85,8 @@ class RecipeApiTest extends TestCase
 
     public function test_one_ingredient_with_unknown_allergens_makes_the_recipe_and_its_food_unverified(): void
     {
-        $unknown = Food::factory()->create(['allergens' => null]);
+        $unknown = Food::factory()->create();
+        \DB::table('foods')->where('id', $unknown->id)->update(['allergens' => null]);
 
         $response = $this->create(['ingredients' => [['food_id' => $this->rice->id, 'quantity_g' => 100], ['food_id' => $unknown->id, 'quantity_g' => 10]]])->assertCreated();
 
@@ -168,12 +170,12 @@ class RecipeApiTest extends TestCase
     public function test_a_free_text_allergy_is_matched_against_each_ingredient_name_not_only_the_recipe_name(): void
     {
         $foodId = $this->create(['name' => 'Zed bowl'])->json('food_id');
-        PatientAllergy::create(['subscriber_id' => $this->subscriber->id, 'group' => 'other', 'other_text' => 'tahini', 'class' => 'confirmed_allergy']);
+        PatientAllergy::create(['subscriber_id' => $this->subscriber->id, 'group' => 'other', 'other_text' => 'paste', 'class' => 'confirmed_allergy']);
 
         $row = $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/allergen-check", ['food_ids' => [$foodId]], $this->bearerFor($this->nutritionist))
             ->assertOk()->json('foods.0');
 
-        $this->assertNotNull($row['conflict'], 'the recipe name does not mention tahini, its ingredient does');
+        $this->assertNotNull($row['conflict'], 'the recipe name does not mention paste, its ingredient does');
         $this->assertSame('text', $row['conflict']['match']);
     }
 }

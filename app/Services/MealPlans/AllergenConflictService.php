@@ -192,7 +192,47 @@ class AllergenConflictService
      * @param  array{groups: array<string, string>, texts: array<string, string>}  $profile
      * @return array{groups: list<string>, match: string, severity: string}|null
      */
-    public function matchFood(Food $food, array $profile): ?array
+    public function matchFood(Food $food, array $profile, int $depth = 0): ?array
+    {
+        $own = $this->matchOne($food, $profile);
+        $recipe = $depth < 3 && $food->is_private ? $food->recipe : null;
+
+        if ($recipe === null) {
+            return $own;
+        }
+
+        // A recipe is checked ingredient by ingredient, so a free-text allergy meets each ingredient's name and
+        // the warning can name the ingredient; `ingredients` is only present for a recipe that has a conflict.
+        $hits = [];
+        foreach ($recipe->ingredients()->with('food')->get() as $line) {
+            $hit = $line->food === null ? null : $this->matchFood($line->food, $profile, $depth + 1);
+
+            if ($hit !== null) {
+                $hits[] = ['food_id' => $line->food->id, 'name' => $line->food->name_ar ?? $line->food->name_en, 'groups' => $hit['groups'], 'match' => $hit['match'], 'severity' => $hit['severity']];
+            }
+        }
+
+        if ($hits === []) {
+            return $own;
+        }
+
+        $all = $own === null ? $hits : [...$hits, $own];
+
+        return [
+            'groups' => array_values(array_unique(array_merge(...array_column($all, 'groups')))),
+            'match' => in_array('tag', array_column($all, 'match'), true) ? 'tag' : 'text',
+            'severity' => $this->strongest(array_column($all, 'severity')),
+            'ingredients' => $hits,
+        ];
+    }
+
+    /**
+     * One food (not its ingredients) against the profile.
+     *
+     * @param  array{groups: array<string, string>, texts: array<string, string>}  $profile
+     * @return array{groups: list<string>, match: string, severity: string}|null
+     */
+    private function matchOne(Food $food, array $profile): ?array
     {
         $groups = [];
         $severities = [];
