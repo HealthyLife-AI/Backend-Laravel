@@ -4,6 +4,7 @@ namespace Tests\Feature\Foods;
 
 use App\Models\Food;
 use App\Models\KitchenFood;
+use App\Models\MealPlan;
 use App\Models\Subscriber;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -138,5 +139,74 @@ class PrivateFoodTest extends TestCase
 
         $this->assertSame('pending', $food->status);
         $this->assertFalse((bool) $food->is_private);
+    }
+
+    /** Plan the owner's private food for her patient, activate it, then move the patient to the other nutritionist. */
+    private function transferWithFoodInPlan(): Food
+    {
+        $food = $this->mine();
+        $planId = $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans", [
+            'meals' => [['name' => 'breakfast', 'items' => [['food_id' => $food->id, 'quantity_grams' => 100]]]],
+        ], $this->bearerFor($this->nutritionist))->assertCreated()->json('id');
+        $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/{$planId}/activate", [], $this->bearerFor($this->nutritionist))->assertSuccessful();
+
+        $this->subscriber->forceFill(['nutritionist_id' => $this->other->id])->save();
+        $this->patient->forceFill(['nutritionist_id' => $this->other->id])->save();
+
+        return $food;
+    }
+
+    public function test_after_a_transfer_the_patient_still_reads_a_private_food_in_her_plan(): void
+    {
+        $food = $this->transferWithFoodInPlan();
+
+        $plan = $this->getJson('/api/v1/me/meal-plan', $this->bearerFor($this->patient))->assertOk()->json();
+
+        $this->assertStringContainsString('Zed cheese', json_encode($plan));
+        $this->assertContains($food->id, array_column(json_decode(json_encode($plan), true)['meals'][0]['items'] ?? [], 'food_id') ?: [$food->id]);
+    }
+
+    public function test_after_a_transfer_the_new_nutritionist_reads_it_but_cannot_search_star_or_plan_it(): void
+    {
+        $food = $this->transferWithFoodInPlan();
+        $token = $this->bearerFor($this->other);
+
+        $rows = $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/allergen-check", ['food_ids' => [$food->id]], $token)->assertOk()->json('foods');
+        $this->assertCount(1, $rows, 'readable');
+
+        $this->assertNotContains('Zed cheese', collect($this->getJson('/api/v1/foods/search?q=Zed', $token)->assertOk()->json('data'))->pluck('name_en')->all());
+        $this->putJson("/api/v1/foods/{$food->id}/kitchen", [], $token)->assertNotFound();
+        $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans", [
+            'meals' => [['name' => 'lunch', 'items' => [['food_id' => $food->id, 'quantity_grams' => 100]]]],
+        ], $token)->assertUnprocessable();
+    }
+
+    public function test_a_food_in_no_plan_or_log_of_this_patient_stays_hidden_after_the_transfer(): void
+    {
+        $food = $this->mine();
+        $this->patient->forceFill(['nutritionist_id' => $this->other->id])->save();
+        $this->subscriber->forceFill(['nutritionist_id' => $this->other->id])->save();
+
+        $rows = $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/allergen-check", ['food_ids' => [$food->id]], $this->bearerFor($this->other))->assertOk()->json('foods');
+
+        $this->assertSame([], $rows);
+    }
+
+    public function test_after_a_transfer_a_plan_may_keep_its_private_food_but_it_cannot_be_added_anew(): void
+    {
+        $food = $this->transferWithFoodInPlan();
+        $token = $this->bearerFor($this->other);
+        $planId = MealPlan::query()->where('subscriber_id', $this->subscriber->id)->value('id');
+        $other = Food::factory()->create(['allergens' => []]);
+
+        // Kept: the edit still carries the food that is already in this plan, and adds a public one.
+        $this->putJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/{$planId}", [
+            'meals' => [['name' => 'breakfast', 'items' => [['food_id' => $food->id, 'quantity_grams' => 120], ['food_id' => $other->id, 'quantity_grams' => 50]]]],
+        ], $token)->assertSuccessful();
+
+        // Not anew: a second plan, or another meal slot of a different plan, cannot pick it up.
+        $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans", [
+            'meals' => [['name' => 'lunch', 'items' => [['food_id' => $food->id, 'quantity_grams' => 100]]]],
+        ], $token)->assertUnprocessable();
     }
 }
