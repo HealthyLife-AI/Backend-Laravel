@@ -1063,6 +1063,10 @@ Nutritionist only (`foods.suggest`; a patient gets `403`; another nutritionist's
 
 The allergen check (`POST /clients/{id}/meal-plans/allergen-check`, and plan activation and edit) checks a recipe ingredient by ingredient: a conflict gains `ingredients: [{food_id, name, groups, match, severity}]` naming what matched, and a free-text allergy is matched against each ingredient's name, not only the recipe's.
 
+### Recipe versions: `PUT /recipes/{id}` on a recipe in use, `POST /recipes/{id}/update-plans`
+
+When a plan or a meal log already uses the recipe, `PUT` does not change it: it creates a **new recipe** (new `id` and new `food_id`, `version` + 1, linked to the old one) and answers `201` with it (a recipe nobody uses is still edited in place, `200`). The old version is archived and plans and logs keep pointing at it, unchanged. `POST /recipes/{new_id}/update-plans` (nutritionist, owner) moves the draft and active plans that use an older version onto this one and re-runs the allergen check per plan: it returns `{updated: n, needs_review: [{meal_plan_id, subscriber_id}]}`. A plan whose allergen result is unchanged keeps its acknowledgement (refreshed); one where the edit added a conflict nobody acknowledged is listed in `needs_review` and shows the usual unacknowledged-conflict state.
+
 ### Recipe photo: `POST/GET/DELETE /recipes/{id}/photo`
 
 Owner only (another nutritionist: `404`). `POST` multipart, field `photo` (jpg/png/webp, up to 8 MB; else `422`): the server resizes it to at most 1024 px on the long side and re-encodes it as JPEG (metadata stripped), on its own private disk (`recipes`, not the medical-reports disk). It returns the recipe with `has_photo: true` (new, additive field). `GET` streams the JPEG (authenticated, `Cache-Control: private`), `404` when none. `DELETE` removes it (`204`). Patient-facing photo access arrives with the meal-plan recipe object.
