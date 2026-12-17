@@ -177,7 +177,10 @@ class AiDraftPlanService
         $allergens = app(AllergenConflictService::class);
         $allergyProfile = $allergens->withTexts($allergens->profile($subscriber), array_values(array_filter((array) ($profile->allergies ?? []), 'is_string')));
 
-        $approvedFoods = Food::approved()->get();
+        // Her own private foods join a draft only when it is built from her kitchen («من مطبخي فقط»).
+        $approvedFoods = Food::approved()
+            ->when(! ($options['only_kitchen'] ?? false), fn ($q) => $q->public())
+            ->get();
         $safeFoods = $approvedFoods
             ->reject(fn (Food $food) => $allergens->matchFood($food, $allergyProfile) !== null)
             // fix/ai-draft-meal-slots: meal_slots === [] means never
@@ -270,7 +273,7 @@ class AiDraftPlanService
         $this->kitchenIds = array_fill_keys(KitchenFood::query()->where('nutritionist_id', $owner)->pluck('food_id')->all(), true);
 
         $mine = $safeFoods->filter(fn (Food $food) => isset($this->kitchenIds[$food->id]));
-        $others = $safeFoods->reject(fn (Food $food) => isset($this->kitchenIds[$food->id]));
+        $others = $safeFoods->reject(fn (Food $food) => isset($this->kitchenIds[$food->id]) || $food->is_private);
         $fits = fn (Food $food, string $slot): bool => $food->meal_slots === null || in_array($slot, $food->meal_slots, true);
 
         $this->shortSlots = [];

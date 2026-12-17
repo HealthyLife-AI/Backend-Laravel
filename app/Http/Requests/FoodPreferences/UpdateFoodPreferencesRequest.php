@@ -2,9 +2,9 @@
 
 namespace App\Http\Requests\FoodPreferences;
 
+use App\Models\Food;
 use App\Models\PatientFoodPreference;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 /**
  * Phase 2, B2/B3: the two lists, each replaced as a whole. At most 30 each,
@@ -22,7 +22,7 @@ class UpdateFoodPreferencesRequest extends FormRequest
      */
     public function rules(): array
     {
-        $approved = Rule::exists('foods', 'id')->where('status', 'approved');
+        $approved = Food::usableRule();
         $max = PatientFoodPreference::MAX_PER_LIST;
 
         return [
