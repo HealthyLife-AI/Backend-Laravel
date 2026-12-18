@@ -20,6 +20,7 @@ class RecipeResource extends JsonResource
             'id' => $this->id,
             'food_id' => $this->food_id,
             'name' => $this->name,
+            'has_photo' => $this->photo_path !== null,
             'servings' => $this->servings,
             'cooked_weight_g' => $this->cooked_weight_g,
             // Logged by grams only with a cooked weight; otherwise in servings only.

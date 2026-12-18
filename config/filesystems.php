@@ -57,6 +57,16 @@ return [
             'report' => false,
         ],
 
+        // Recipe photos. PRIVATE, on their own path (never the medical-reports disk);
+        // served only through an authenticated route. Point RECIPE_PHOTOS_ROOT at a persistent mount.
+        'recipes' => [
+            'driver' => 'local',
+            'root' => env('RECIPE_PHOTOS_ROOT', storage_path('app/private/recipes')),
+            'serve' => false,
+            'throw' => true,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
