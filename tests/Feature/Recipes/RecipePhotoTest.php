@@ -48,7 +48,7 @@ class RecipePhotoTest extends TestCase
         [$w, $h] = getimagesizefromstring(Storage::disk('recipes')->get($path));
         $this->assertSame(1024, max($w, $h));
         $this->assertStringEndsWith('.jpg', $path);
-        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->assertSame([$path], Storage::disk('recipes')->allFiles(), 'only the one resized file is stored');
     }
 
     public function test_replacing_and_removing_a_photo_deletes_the_old_file(): void
