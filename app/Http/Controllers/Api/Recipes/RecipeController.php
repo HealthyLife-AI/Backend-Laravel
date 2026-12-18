@@ -44,6 +44,12 @@ class RecipeController extends Controller
         return new RecipeResource($this->recipes->save($request->user(), $recipe, $request->validated()));
     }
 
+    /** Moves the plans that use an older version of this recipe onto it, re-checking allergens per plan. */
+    public function updatePlans(Request $request, Recipe $recipe): JsonResponse
+    {
+        return response()->json($this->recipes->updatePlans($recipe, $request->user()));
+    }
+
     /** Archives: the recipe leaves lists and search, and plans that use it keep working. */
     public function destroy(Recipe $recipe): JsonResponse
     {

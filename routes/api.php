@@ -518,6 +518,7 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::get('recipes/{recipe}', [RecipeController::class, 'show'])->whereNumber('recipe')->name('recipes.show');
         Route::put('recipes/{recipe}', [RecipeController::class, 'update'])->whereNumber('recipe')->name('recipes.update');
         Route::delete('recipes/{recipe}', [RecipeController::class, 'destroy'])->whereNumber('recipe')->name('recipes.destroy');
+        Route::post('recipes/{recipe}/update-plans', [RecipeController::class, 'updatePlans'])->whereNumber('recipe')->name('recipes.update-plans');
         Route::post('recipes/{recipe}/photo', [RecipePhotoController::class, 'store'])->whereNumber('recipe')->name('recipes.photo.store');
         Route::get('recipes/{recipe}/photo', [RecipePhotoController::class, 'show'])->whereNumber('recipe')->name('recipes.photo.show');
         Route::delete('recipes/{recipe}/photo', [RecipePhotoController::class, 'destroy'])->whereNumber('recipe')->name('recipes.photo.destroy');
