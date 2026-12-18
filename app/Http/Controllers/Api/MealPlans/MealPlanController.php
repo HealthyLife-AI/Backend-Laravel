@@ -40,7 +40,7 @@ class MealPlanController extends Controller
     ) {}
 
     /** Dotted paths load their intermediate relations too — meals and items don't need listing separately. */
-    private const EAGER_LOAD = ['meals.items.food', 'meals.items.alternatives.food', 'activities'];
+    private const EAGER_LOAD = ['meals.items.food.recipe.ingredients.food', 'meals.items.alternatives.food.recipe.ingredients.food', 'activities'];
 
     /**
      * Pilot feedback 2, A: every single-plan response carries the plan's

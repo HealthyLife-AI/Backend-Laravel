@@ -27,6 +27,7 @@ class RecipeIngredient extends Model
 
     public function food(): BelongsTo
     {
-        return $this->belongsTo(Food::class);
+        // Without the visibility scope: a patient reading the recipe in their plan must see the ingredient names, private ones included.
+        return $this->belongsTo(Food::class)->withoutGlobalScopes();
     }
 }
