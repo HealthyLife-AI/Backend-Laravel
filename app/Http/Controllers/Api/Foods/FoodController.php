@@ -103,6 +103,7 @@ class FoodController extends Controller
         $foods = Food::query()
             ->approved()
             ->usable()
+            ->with('recipe')
             ->whereIn('foods.id', KitchenFood::query()->where('nutritionist_id', $request->user()->id)->select('food_id'))
             ->orderByDesc(KitchenFood::query()->select('created_at')->whereColumn('food_id', 'foods.id')->where('nutritionist_id', $request->user()->id)->limit(1))
             ->paginate($request->integer('per_page', 20));
@@ -133,6 +134,7 @@ class FoodController extends Controller
     {
         $foods = Food::query()
             ->where('submitted_by', $request->user()->id)
+            ->with('recipe')
             ->latest()
             ->paginate(20);
 

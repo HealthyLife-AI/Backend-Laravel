@@ -1071,6 +1071,10 @@ When a plan or a meal log already uses the recipe, `PUT` does not change it: it 
 
 All additive. A plan item (`meals[].items[]`, alternatives too) gains `recipe`: `null` for an ordinary food, else `{id, name, servings, cooked_weight_g, grams_loggable, instructions[], photo_url, ingredients[{name_ar, name_en, quantity_g, note}]}`. It is read through the item's food, so the patient sees it (private ingredients named too) for as long as the food is in their plan or logs, including after a transfer. `grams_loggable: false` means log it in servings only: do not offer the grams screen. `photo_url` is `null` or the authenticated `GET /foods/{food}/recipe-photo` (JPEG; `404` for anyone who cannot see the food). Food search results gain `is_recipe` (bool).
 
+### Servings-only recipes: `grams_loggable`, `serving_g`, `servings` on logs
+
+Additive. A food object gains `grams_loggable` (bool; `true` for an ordinary food and for a recipe with a cooked weight, `false` for a recipe without one; `null` when not known) and `serving_g` (a recipe only: one serving in grams of the recipe's own basis). The app never offers a recipe with `grams_loggable: false` the grams screen. `POST /me/meal-logs` and `PATCH /me/meal-logs/{id}` accept `servings` (0.25-20) for a recipe food: the server stores `quantity_grams = servings × serving_g`, so every existing log, nutrition and edit path is unchanged. `servings` on an ordinary food is `422`. `quantity_grams` still works for a recipe (older apps, plan logs).
+
 ### Recipe photo: `POST/GET/DELETE /recipes/{id}/photo`
 
 Owner only (another nutritionist: `404`). `POST` multipart, field `photo` (jpg/png/webp, up to 8 MB; else `422`): the server resizes it to at most 1024 px on the long side and re-encodes it as JPEG (metadata stripped), on its own private disk (`recipes`, not the medical-reports disk). It returns the recipe with `has_photo: true` (new, additive field). `GET` streams the JPEG (authenticated, `Cache-Control: private`), `404` when none. `DELETE` removes it (`204`). Patient-facing photo access arrives with the meal-plan recipe object.

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Logs;
 
 use App\Models\Food;
 use App\Models\MealItem;
+use App\Models\Recipe;
 use App\Services\Logs\PatientEntryService;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Validation\Validator;
@@ -26,6 +27,21 @@ class StoreMealLogRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $servings = $this->input('servings');
+
+        if (! is_numeric($servings) || ! is_numeric($this->input('food_id'))) {
+            return;
+        }
+
+        $recipe = Recipe::withoutGlobalScopes()->where('food_id', (int) $this->input('food_id'))->first();
+
+        if ($recipe !== null && ! $this->filled('quantity_grams')) {
+            $this->merge(['quantity_grams' => round((float) $servings * $recipe->servingGrams(), 1)]);
+        }
     }
 
     /**
@@ -53,7 +69,10 @@ class StoreMealLogRequest extends FormRequest
             // app that didn't send one, or sent "Lunch", is still saved.
             'meal_type' => ['nullable'],
 
+            // A recipe without a cooked weight is logged in servings: the server turns them into grams of the
+            // recipe's own basis (see prepareForValidation), so one stored shape serves every log.
             'quantity_grams' => ['required', 'numeric', 'min:1', 'max:5000'],
+            'servings' => ['nullable', 'numeric', 'min:0.25', 'max:20'],
 
             // S4-05: supplied by the mobile app so a replayed offline
             // entry is recognised as the same log rather than a second
@@ -92,6 +111,10 @@ class StoreMealLogRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
+            if ($this->filled('servings') && ! Recipe::withoutGlobalScopes()->where('food_id', (int) $this->input('food_id'))->exists()) {
+                $validator->errors()->add('servings', 'Servings can only be used for a recipe.');
+            }
+
             $mealItemId = $this->input('meal_item_id');
 
             if ($mealItemId === null) {
