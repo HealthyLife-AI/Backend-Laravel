@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api\Account;
 use App\Exceptions\ApiCodeException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Account\DeleteNutritionistAccountRequest;
+use App\Models\MealPlan;
+use App\Models\Recipe;
 use App\Models\Subscriber;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 /**
  * FE-14: a nutritionist deleting her own account from the dashboard's settings.
@@ -36,7 +39,18 @@ class NutritionistAccountController extends Controller
             throw new ApiCodeException('Delete your patients first.', 'nutritionist_has_patients', 409, ['patients' => $patients]);
         }
 
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            // Her templates go with her; the plans of patients (now someone else's) stay.
+            MealPlan::withoutGlobalScopes()->where('is_template', true)->where('created_by', $user->id)->get()->each->delete();
+
+            // Her recipes go with her unless a plan or a meal log still uses them: those stay, read-only.
+            Recipe::withoutGlobalScopes()->where('nutritionist_id', $user->id)
+                ->whereNotIn('food_id', DB::table('meal_items')->select('food_id'))
+                ->whereNotIn('food_id', DB::table('meal_logs')->select('food_id'))
+                ->get()->each->delete();
+
+            $user->delete();
+        });
 
         return response()->noContent();
     }
