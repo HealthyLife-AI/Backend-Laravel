@@ -16,6 +16,8 @@ class RecipeAuthorDeletionTest extends TestCase
 {
     use AuthenticatesForApi, RefreshDatabase;
 
+    private User $admin;
+
     private User $author;
 
     private User $other;
@@ -28,6 +30,8 @@ class RecipeAuthorDeletionTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolesAndPermissionsSeeder::class);
+        $this->admin = User::factory()->create();
+        $this->admin->assignRole('admin');
         $this->author = User::factory()->nutritionist()->create();
         $this->other = User::factory()->nutritionist()->create();
         $this->patient = User::factory()->client($this->author)->create();
@@ -54,11 +58,11 @@ class RecipeAuthorDeletionTest extends TestCase
 
         $this->deleteJson('/api/v1/me/nutritionist-account', ['password' => 'password'], $this->bearerFor($this->author))->assertNoContent();
 
-        $this->assertDatabaseHas('meal_plans', ['id' => $planId, 'subscriber_id' => $this->subscriber->id, 'created_by' => null]);
+        $this->assertDatabaseHas('meal_plans', ['id' => $planId, 'subscriber_id' => $this->subscriber->id, 'created_by' => $this->admin->id]);
 
         $kept = Recipe::withoutGlobalScopes()->find($used['id']);
         $this->assertNotNull($kept, 'the recipe in use is kept');
-        $this->assertNull($kept->nutritionist_id);
+        $this->assertSame($this->admin->id, $kept->nutritionist_id, 'held by the platform admin, read-only');
         $this->assertSame(1, $kept->ingredients()->count(), 'with its ingredients');
         $this->assertSame(['Cook.'], $kept->instructions);
         $this->assertNull(Recipe::withoutGlobalScopes()->find($unused['id']), 'an unused recipe goes with her');
@@ -68,5 +72,20 @@ class RecipeAuthorDeletionTest extends TestCase
             ->assertJsonPath('meals.0.items.0.recipe.id', $used['id'])
             ->assertJsonPath('meals.0.items.0.recipe.instructions.0', 'Cook.');
         $this->putJson('/api/v1/recipes/'.$used['id'], ['name' => 'x', 'servings' => 1, 'ingredients' => [['food_id' => $kept->ingredients()->first()->food_id, 'quantity_g' => 1]]], $this->bearerFor($this->other))->assertNotFound();
+    }
+
+    public function test_without_a_platform_admin_to_hold_it_the_deletion_is_refused_and_nothing_is_lost(): void
+    {
+        $this->admin->delete();
+        $used = $this->recipe('Zed used');
+        $planId = $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans", ['meals' => [['name' => 'lunch', 'items' => [['food_id' => $used['food_id'], 'quantity_grams' => 200]]]]], $this->bearerFor($this->author))->assertCreated()->json('id');
+        $this->subscriber->forceFill(['nutritionist_id' => $this->other->id])->save();
+
+        $this->deleteJson('/api/v1/me/nutritionist-account', ['password' => 'password'], $this->bearerFor($this->author))
+            ->assertStatus(409)->assertJsonPath('code', 'no_platform_holder');
+
+        $this->assertModelExists($this->author);
+        $this->assertDatabaseHas('meal_plans', ['id' => $planId]);
+        $this->assertNotNull(Recipe::withoutGlobalScopes()->find($used['id']));
     }
 }
