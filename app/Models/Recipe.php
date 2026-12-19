@@ -51,6 +51,19 @@ class Recipe extends Model
         return $this->belongsTo(self::class, 'previous_recipe_id');
     }
 
+    /**
+     * One serving in grams of the recipe's own basis (the cooked weight when known, else the raw ingredient total):
+     * the basis the per-100 g values of its food are computed on, so servings convert to a log without a cooked weight.
+     */
+    public function servingGrams(): float
+    {
+        $basis = $this->isLoggableByGrams()
+            ? (float) $this->cooked_weight_g
+            : (float) ($this->relationLoaded('ingredients') ? $this->ingredients->sum('quantity_g') : $this->ingredients()->sum('quantity_g'));
+
+        return round($basis / max(1, (int) $this->servings), 1);
+    }
+
     /** A recipe is logged by grams only when its cooked weight is known; otherwise in servings only. */
     public function isLoggableByGrams(): bool
     {

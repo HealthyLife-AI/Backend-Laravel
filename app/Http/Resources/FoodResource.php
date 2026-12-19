@@ -52,6 +52,10 @@ class FoodResource extends JsonResource
             'meal_slots' => $this->meal_slots,
             // Additive: true when this food is a recipe (null when the relation was not loaded).
             'is_recipe' => $this->relationLoaded('recipe') ? $this->recipe !== null : null,
+            // Additive. A recipe without a cooked weight is logged in servings only: the app never offers it the grams
+            // screen and logs `servings` instead. `serving_g` is one serving in grams (recipes only), for the preview.
+            'grams_loggable' => $this->relationLoaded('recipe') ? ($this->recipe === null || $this->recipe->isLoggableByGrams()) : null,
+            'serving_g' => $this->relationLoaded('recipe') && $this->recipe !== null ? $this->recipe->servingGrams() : null,
             $this->mergeWhen($isAdmin && $this->relationLoaded('allRegionalCosts'), fn () => [
                 'regional_costs' => $this->allRegionalCosts->map(fn ($row) => [
                     'country' => $row->country,

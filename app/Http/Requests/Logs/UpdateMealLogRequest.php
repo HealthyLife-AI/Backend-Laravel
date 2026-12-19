@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Logs;
 
 use App\Models\MealLog;
+use App\Models\Recipe;
 use App\Services\Logs\LogWindow;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -40,6 +41,19 @@ class UpdateMealLogRequest extends FormRequest
         return $this->log;
     }
 
+    /** A servings-only recipe is corrected in servings too: converted to grams of the recipe's own basis. */
+    protected function prepareForValidation(): void
+    {
+        $servings = $this->input('servings');
+        // Runs before authorize(), so the caller's own log is looked up here (another patient's is simply not found).
+        $log = Auth::user()?->subscriberProfile?->mealLogs()->find($this->route('id'));
+        $recipe = $log === null ? null : Recipe::withoutGlobalScopes()->where('food_id', $log->food_id)->first();
+
+        if (is_numeric($servings) && $recipe !== null && ! $this->filled('quantity_grams')) {
+            $this->merge(['quantity_grams' => round((float) $servings * $recipe->servingGrams(), 1)]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -47,6 +61,7 @@ class UpdateMealLogRequest extends FormRequest
     {
         return [
             'quantity_grams' => ['sometimes', 'required', 'numeric', 'min:1', 'max:5000'],
+            'servings' => ['nullable', 'numeric', 'min:0.25', 'max:20'],
 
             // Not in the future here; how far it may move (7 days from where it
             // is, and within the 90-day limit) is checked in the controller.
@@ -66,7 +81,7 @@ class UpdateMealLogRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            if (! $this->hasAny(['quantity_grams', 'logged_at', 'meal_type'])) {
+            if (! $this->hasAny(['quantity_grams', 'servings', 'logged_at', 'meal_type'])) {
                 $validator->errors()->add('quantity_grams', 'Send at least one of quantity_grams, logged_at or meal_type.');
 
                 return;
