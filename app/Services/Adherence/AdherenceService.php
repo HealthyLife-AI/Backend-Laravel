@@ -40,12 +40,22 @@ class AdherenceService
     public const STATUS_STOPPED = 'stopped_logging';
 
     /**
+     * Too few logged days to say anything about the rate or its direction.
+     * Never stored: `subscribers.adherence_status` keeps null for it.
+     */
+    public const STATUS_INSUFFICIENT = 'insufficient_data';
+
+    /**
      * @return array{
      *     from: string,
      *     to: string,
      *     total_logs: int,
      *     on_plan_logs: int,
      *     off_plan_logs: int,
+     *     logged_days: int,
+     *     window_days: int,
+     *     required_days: int,
+     *     sufficient_data: bool,
      *     adherence_percent: float|null,
      *     previous: array{from: string, to: string, adherence_percent: float|null},
      *     change_pp: float|null,
@@ -72,6 +82,12 @@ class AdherenceService
             'total_logs' => $current['total_logs'],
             'on_plan_logs' => $current['on_plan_logs'],
             'off_plan_logs' => $current['total_logs'] - $current['on_plan_logs'],
+            'logged_days' => $current['logged_days'],
+            'window_days' => $current['window_days'],
+            'required_days' => $current['required_days'],
+            'sufficient_data' => $current['sufficient_data'],
+            // Null as well when too few days were logged: one breakfast in a
+            // week is not "100% adherent".
             'adherence_percent' => $current['adherence_percent'],
             'previous' => [
                 'from' => $previousFrom,
@@ -79,7 +95,7 @@ class AdherenceService
                 'adherence_percent' => $previous['adherence_percent'],
             ],
             'change_pp' => $changePp,
-            'status' => $this->classify($subscriber, $current['adherence_percent'], $changePp),
+            'status' => $this->classify($subscriber, $current, $changePp),
             // FR-30: shipped with the payload so the UI can show the
             // reference beside the rate without hardcoding 70 of its own.
             'reference_percent' => (int) config('adherence.reference_percent'),
@@ -256,7 +272,9 @@ class AdherenceService
     {
         $status = $this->summary($subscriber)['status'];
 
-        $subscriber->forceFill(['adherence_status' => $status])->save();
+        // The column only knows the three directions; "not enough data" is no
+        // direction, so it is stored as null and counts toward none of them.
+        $subscriber->forceFill(['adherence_status' => $status === self::STATUS_INSUFFICIENT ? null : $status])->save();
 
         return $status;
     }
@@ -267,8 +285,10 @@ class AdherenceService
      * ago scores 100% over any window containing it, and calling that
      * stable would hide exactly the client the nutritionist most needs
      * to see.
+     *
+     * @param  array{total_logs: int, sufficient_data: bool}  $current
      */
-    private function classify(Subscriber $subscriber, ?float $currentPercent, ?float $changePp): string
+    private function classify(Subscriber $subscriber, array $current, ?float $changePp): string
     {
         // The "stopped logging" STATUS follows the same per-patient no-log
         // threshold as the alert, so the home list and the alert cannot
@@ -280,8 +300,12 @@ class AdherenceService
             return self::STATUS_STOPPED;
         }
 
-        if ($currentPercent === null) {
+        if ($current['total_logs'] === 0) {
             return self::STATUS_STOPPED;
+        }
+
+        if (! $current['sufficient_data']) {
+            return self::STATUS_INSUFFICIENT;
         }
 
         // Nothing to compare against — a first period, or a client who
@@ -298,7 +322,7 @@ class AdherenceService
     }
 
     /**
-     * @return array{total_logs: int, on_plan_logs: int, adherence_percent: float|null}
+     * @return array{total_logs: int, on_plan_logs: int, logged_days: int, window_days: int, required_days: int, sufficient_data: bool, adherence_percent: float|null}
      */
     private function rateFor(Subscriber $subscriber, string $from, string $to, string $zone): array
     {
@@ -329,15 +353,60 @@ class AdherenceService
         $total = (int) ($totals->total ?? 0);
         $onPlan = (int) ($totals->on_plan ?? 0);
 
+        $coverage = $this->coverage($subscriber, $from, $to, $zone);
+
         return [
             'total_logs' => $total,
             'on_plan_logs' => $onPlan,
+            ...$coverage,
             // Null, not 0, when nothing was logged: "0% adherent" and "no
             // data yet" are different clinical statements (FR-18), and the
             // client profile screen (S4-09) has a distinct empty state for
-            // the second one.
-            'adherence_percent' => $total === 0 ? null : round($onPlan / $total * 100, 1),
+            // the second one. Too few logged days is the same "no data" case.
+            'adherence_percent' => $total === 0 || ! $coverage['sufficient_data'] ? null : round($onPlan / $total * 100, 1),
         ];
+    }
+
+    /**
+     * How much of the window the logs actually cover. A rate over logged meals
+     * says nothing about the days without a log, so it is only reported when
+     * enough distinct days were logged (config `adherence.sufficient_data`).
+     *
+     * `window_days` counts only days the patient could have logged: from the
+     * day they were added (or their first log, if earlier) up to today.
+     *
+     * @return array{logged_days: int, window_days: int, required_days: int, sufficient_data: bool}
+     */
+    private function coverage(Subscriber $subscriber, string $from, string $to, string $zone): array
+    {
+        $dates = $subscriber->mealLogs()
+            ->reorder()
+            ->loggedBetween($from, $to, $zone)
+            ->pluck('logged_at')
+            ->map(fn ($at) => ClinicDay::ymdOf($at, $zone))
+            ->unique();
+
+        $firstDay = max($from, min(array_filter([ClinicDay::ymdOf($subscriber->created_at, $zone), $dates->min()])));
+        $lastDay = min($to, ClinicDay::today($zone)->toDateString());
+        $windowDays = $firstDay > $lastDay ? 0 : $this->daysBetween($firstDay, $lastDay);
+
+        $required = min(
+            $this->daysBetween($from, $to),
+            max((int) config('adherence.sufficient_data.min_days'), (int) ceil($windowDays * (float) config('adherence.sufficient_data.min_share'))),
+        );
+
+        return [
+            'logged_days' => $dates->count(),
+            'window_days' => $windowDays,
+            'required_days' => $required,
+            'sufficient_data' => $dates->count() >= $required,
+        ];
+    }
+
+    /** Both ends included. */
+    private function daysBetween(string $from, string $to): int
+    {
+        return (int) CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) + 1;
     }
 
     /** @return array{0: string, 1: string} */

@@ -33,7 +33,7 @@ class SubscriberCheck
         try {
             $before = $subscriber->adherence_status;
             $result['status'] = $this->adherence->refreshStatus($subscriber);
-            $result['status_changed'] = $result['status'] !== $before;
+            $result['status_changed'] = $subscriber->adherence_status !== $before;
         } catch (\Throwable $e) {
             report($e);
             $result['failures'][] = "Adherence refresh failed for subscriber {$subscriber->id}: {$e->getMessage()}";

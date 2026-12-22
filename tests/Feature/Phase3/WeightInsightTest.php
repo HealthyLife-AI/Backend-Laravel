@@ -212,14 +212,20 @@ class WeightInsightTest extends TestCase
         $this->log(7, 'alternative', $plain);
         $this->log(5, 'off_plan', $salty);
         $this->log(2, 'off_plan', $plain);
+        foreach ([9, 8, 6] as $day) {
+            $this->log($day, 'planned', $plain);
+        }
+        foreach ([4, 3] as $day) {
+            $this->log($day, 'off_plan', $plain);
+        }
         $this->log(20, 'off_plan', $salty);   // outside
 
         $facts = $this->facts()['facts'];
 
-        $this->assertSame(4, $facts['logged_days'], 'days 10, 7, 5 and 2');
-        $this->assertSame(2, $facts['off_plan_meals']);
+        $this->assertSame(9, $facts['logged_days'], 'days 10 to 2');
+        $this->assertSame(4, $facts['off_plan_meals']);
         $this->assertSame(2, $facts['high_sodium_logs'], 'the salty food twice inside the window');
-        $this->assertEquals(60.0, $facts['adherence_percent'], '3 of 5 logs on plan');
+        $this->assertEquals(60.0, $facts['adherence_percent'], '6 of 10 logs on plan');
     }
 
     public function test_no_logs_means_no_adherence_and_no_consistency_claim(): void
@@ -314,7 +320,7 @@ class WeightInsightTest extends TestCase
     {
         $this->reading(14, 70.0);
         $this->reading(0, 71.0);
-        foreach ([13, 12, 11, 10] as $d) {
+        foreach (range(13, 7) as $d) {
             $this->log($d, 'planned');
         }
 

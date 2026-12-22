@@ -133,7 +133,13 @@ class DailyAdherenceRefreshTest extends TestCase
         $this->travelTo(now()->startOfDay()->addHours(3));
         $stale = $this->patient(['last_logged_at' => now()->subDays(5)]);
         $fresh = $this->patient(['last_logged_at' => now()->subDay()]);
-        $this->log($fresh, 1, $this->planItem($fresh));
+        $item = $this->planItem($fresh);
+        foreach ([1, 2, 3, 4] as $day) {
+            $this->log($fresh, $day, $item);
+        }
+        // Logging, but on one day only: stored as null, and not a "change" on every run.
+        $thin = $this->patient(['last_logged_at' => now()->subDay()]);
+        $this->log($thin, 1, $this->planItem($thin));
 
         $this->artisan('alerts:evaluate')->assertSuccessful();
         $snapshot = fn () => [
@@ -147,7 +153,7 @@ class DailyAdherenceRefreshTest extends TestCase
 
         $this->assertEquals($first, $snapshot());
         $this->assertSame(0, app(SelfScheduler::class)->lastResult('alerts')['status_changes']);
-        $this->assertSame(['stopped_logging', 'stable'], [$stale->fresh()->adherence_status, $fresh->fresh()->adherence_status]);
+        $this->assertSame(['stopped_logging', 'stable', null], [$stale->fresh()->adherence_status, $fresh->fresh()->adherence_status, $thin->fresh()->adherence_status]);
     }
 
     public function test_one_patients_failure_does_not_stop_the_rest(): void

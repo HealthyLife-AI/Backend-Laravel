@@ -53,6 +53,7 @@ class EvaluateAlerts extends Command
             AdherenceService::STATUS_STABLE => 0,
             AdherenceService::STATUS_DECLINING => 0,
             AdherenceService::STATUS_STOPPED => 0,
+            AdherenceService::STATUS_INSUFFICIENT => 0,
         ];
 
         // `with('alertSettings')`: each patient's own thresholds are read
@@ -80,8 +81,8 @@ class EvaluateAlerts extends Command
         $scheduler->recordResult('alerts', $result);
 
         $line = sprintf(
-            'Daily check: %d active client(s), %d adherence status change(s) (stable %d, declining %d, stopped %d), %d failure(s).',
-            $total, $changed, $statuses['stable'], $statuses['declining'], $statuses['stopped_logging'], $failures,
+            'Daily check: %d active client(s), %d adherence status change(s) (stable %d, declining %d, stopped %d, insufficient data %d), %d failure(s).',
+            $total, $changed, $statuses['stable'], $statuses['declining'], $statuses['stopped_logging'], $statuses['insufficient_data'], $failures,
         );
         Log::info('alerts:evaluate '.$line, $result);
         $this->info($line);

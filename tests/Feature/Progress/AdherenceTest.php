@@ -56,14 +56,14 @@ class AdherenceTest extends TestCase
         return [$nutritionist, $subscriber, $planned];
     }
 
-    /** Builds one period's worth of logs at a known on-plan ratio. */
+    /** Builds one period's worth of logs at a known on-plan ratio, spread over four days so the rate has enough data. */
     private function logRatio(Subscriber $subscriber, MealItem $item, int $onPlan, int $offPlan, int $daysAgo): void
     {
         for ($i = 0; $i < $onPlan; $i++) {
-            $this->log($subscriber, $item, $daysAgo);
+            $this->log($subscriber, $item, $daysAgo + $i % 4);
         }
         for ($i = 0; $i < $offPlan; $i++) {
-            $this->log($subscriber, null, $daysAgo);
+            $this->log($subscriber, null, $daysAgo + $i % 4);
         }
     }
 
@@ -81,10 +81,10 @@ class AdherenceTest extends TestCase
     public function test_adherence_is_the_share_of_logs_that_reference_the_plan(): void
     {
         [$nutritionist, $subscriber, $planned] = $this->makeClientWithPlan();
-        $this->log($subscriber, $planned);
-        $this->log($subscriber, $planned);
-        $this->log($subscriber, $planned);
-        $this->log($subscriber, null); // ate outside the plan
+        $this->log($subscriber, $planned, daysAgo: 0);
+        $this->log($subscriber, $planned, daysAgo: 1);
+        $this->log($subscriber, $planned, daysAgo: 2);
+        $this->log($subscriber, null, daysAgo: 3); // ate outside the plan
 
         $response = $this->getJson(
             "/api/v1/clients/{$subscriber->id}/adherence",
@@ -255,7 +255,7 @@ class AdherenceTest extends TestCase
         [, $subscriber, $planned] = $this->makeClientWithPlan();
         $this->assertNull($subscriber->adherence_status);
 
-        $this->log($subscriber, $planned);
+        $this->logRatio($subscriber, $planned, onPlan: 4, offPlan: 0, daysAgo: 0);
         $subscriber->forceFill(['last_logged_at' => now()])->save();
         app(AdherenceService::class)->refreshStatus($subscriber);
 
@@ -276,5 +276,76 @@ class AdherenceTest extends TestCase
         $response->assertOk();
         $this->assertSame(now()->subDays(13)->toDateString(), $response->json('previous.from'));
         $this->assertSame(now()->subDays(7)->toDateString(), $response->json('previous.to'));
+    }
+
+    /** The reported bug: one breakfast in a week read as "100%" and "stable". */
+    public function test_one_logged_day_in_a_week_is_insufficient_data_not_a_perfect_rate(): void
+    {
+        [$nutritionist, $subscriber, $planned] = $this->makeClientWithPlan();
+        $subscriber->forceFill(['created_at' => now()->subDays(30), 'last_logged_at' => now()->subDay(), 'adherence_status' => 'stable'])->save();
+        $this->log($subscriber, $planned, daysAgo: 1);
+
+        $response = $this->getJson("/api/v1/clients/{$subscriber->id}/adherence", $this->bearerFor($nutritionist))->assertOk();
+
+        $this->assertNull($response->json('adherence_percent'));
+        $this->assertNull($response->json('change_pp'));
+        $this->assertSame('insufficient_data', $response->json('status'));
+        $this->assertFalse($response->json('sufficient_data'));
+        $this->assertSame([1, 7, 4], [$response->json('logged_days'), $response->json('window_days'), $response->json('required_days')]);
+        // What was logged is still reported as it is.
+        $this->assertSame([1, 1], [$response->json('total_logs'), $response->json('on_plan_logs')]);
+
+        // The stored column has no such value: unknown is null, never "stable".
+        $this->assertSame('insufficient_data', app(AdherenceService::class)->refreshStatus($subscriber));
+        $this->assertNull($subscriber->fresh()->adherence_status);
+    }
+
+    public function test_many_meals_on_one_day_do_not_make_up_for_missing_days(): void
+    {
+        [, $subscriber, $planned] = $this->makeClientWithPlan();
+        foreach (range(1, 12) as $i) {
+            $this->log($subscriber, $planned, daysAgo: 1);
+        }
+        foreach ([2, 3] as $day) {
+            $this->log($subscriber, $planned, daysAgo: $day);
+        }
+
+        $this->assertFalse(app(AdherenceService::class)->summary($subscriber)['sufficient_data']);
+
+        $this->log($subscriber, $planned, daysAgo: 4); // the fourth day
+
+        $summary = app(AdherenceService::class)->summary($subscriber);
+        $this->assertTrue($summary['sufficient_data']);
+        $this->assertEquals(100, $summary['adherence_percent']);
+    }
+
+    /** A thin previous week is no basis for a comparison either. */
+    public function test_no_change_is_reported_against_an_insufficient_previous_period(): void
+    {
+        [, $subscriber, $planned] = $this->makeClientWithPlan();
+        $this->log($subscriber, $planned, daysAgo: 9); // one meal, "100%"
+        $this->logRatio($subscriber, $planned, onPlan: 6, offPlan: 6, daysAgo: 0);
+        $subscriber->forceFill(['last_logged_at' => now()])->save();
+
+        $summary = app(AdherenceService::class)->summary($subscriber);
+
+        $this->assertNull($summary['previous']['adherence_percent']);
+        $this->assertNull($summary['change_pp']);
+        $this->assertSame('stable', $summary['status']);
+    }
+
+    /** Long windows need half the days the patient was followed, not half of the days before they joined. */
+    public function test_a_long_window_counts_only_the_days_since_the_patient_joined(): void
+    {
+        [, $subscriber, $planned] = $this->makeClientWithPlan();
+        $subscriber->forceFill(['created_at' => now()->subDays(9)])->save();
+        foreach (range(0, 4) as $day) {
+            $this->log($subscriber, $planned, daysAgo: $day);
+        }
+
+        $summary = app(AdherenceService::class)->summary($subscriber, now()->subDays(89)->toDateString(), now()->toDateString());
+
+        $this->assertSame([5, 10, 5], [$summary['logged_days'], $summary['window_days'], $summary['required_days']]);
+        $this->assertTrue($summary['sufficient_data']);
     }
 }

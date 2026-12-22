@@ -234,9 +234,11 @@ class AlertSettingsTest extends TestCase
     /** The home "stopped logging" status and the alert agree about the one patient. */
     public function test_the_stopped_logging_status_follows_the_same_threshold(): void
     {
-        // Logged two days ago, so the score has something to measure and only
-        // the staleness threshold decides the status.
-        MealLog::create(['subscriber_id' => $this->subscriber->id, 'food_id' => Food::factory()->create()->id, 'quantity_grams' => 100, 'logged_at' => now()->subDays(2)]);
+        // Logged on four days up to two days ago, so the score has enough to
+        // measure and only the staleness threshold decides the status.
+        foreach ([2, 3, 4, 5] as $day) {
+            MealLog::create(['subscriber_id' => $this->subscriber->id, 'food_id' => Food::factory()->create()->id, 'quantity_grams' => 100, 'logged_at' => now()->subDays($day)]);
+        }
         $this->subscriber->forceFill(['last_logged_at' => now()->subDays(2)])->save();
         $adherence = app(AdherenceService::class);
 

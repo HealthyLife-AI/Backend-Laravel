@@ -59,4 +59,24 @@ return [
 
     'default_window_days' => (int) env('ADHERENCE_DEFAULT_WINDOW_DAYS', 7),
 
+    /*
+    |--------------------------------------------------------------------------
+    | When a rate may be shown at all
+    |--------------------------------------------------------------------------
+    |
+    | The rate is over what was LOGGED, so one breakfast in a week scores 100%.
+    | It is only reported when at least `min_days` distinct days, and at least
+    | `min_share` of the days in the window, have a log: 4 of 7 for the default
+    | week. Below that the rate is null and the status `insufficient_data`.
+    |
+    | ⚠️ PLACEHOLDER. "Most of the week" is engineering's default, not a
+    | clinical number; to be confirmed with the nutritionists.
+    |
+    */
+
+    'sufficient_data' => [
+        'min_days' => (int) env('ADHERENCE_MIN_LOGGED_DAYS', 4),
+        'min_share' => (float) env('ADHERENCE_MIN_LOGGED_SHARE', 0.5),
+    ],
+
 ];
