@@ -214,8 +214,9 @@ class WeeklySummaryServiceTest extends TestCase
 
         // This week (the summarised week): mostly off-plan.
         MealLog::create(['subscriber_id' => $subscriber->id, 'food_id' => $planned->food_id, 'meal_item_id' => $planned->id, 'quantity_grams' => 100, 'logged_at' => $weekStart->addDay()]);
-        MealLog::create(['subscriber_id' => $subscriber->id, 'food_id' => Food::factory()->create()->id, 'quantity_grams' => 100, 'logged_at' => $weekStart->addDay()]);
-        MealLog::create(['subscriber_id' => $subscriber->id, 'food_id' => Food::factory()->create()->id, 'quantity_grams' => 100, 'logged_at' => $weekStart->addDay()]);
+        foreach ([2, 3, 4] as $day) {
+            MealLog::create(['subscriber_id' => $subscriber->id, 'food_id' => Food::factory()->create()->id, 'quantity_grams' => 100, 'logged_at' => $weekStart->addDays($day)]);
+        }
         // Previous week: perfect.
         foreach (range(1, 4) as $i) {
             MealLog::create(['subscriber_id' => $subscriber->id, 'food_id' => $planned->food_id, 'meal_item_id' => $planned->id, 'quantity_grams' => 100, 'logged_at' => $weekStart->subDays($i)]);

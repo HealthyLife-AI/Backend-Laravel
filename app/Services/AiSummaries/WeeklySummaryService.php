@@ -253,6 +253,10 @@ class WeeklySummaryService
         }
 
         $percent = $metrics['adherence_percent'];
+        if ($percent === null) {
+            return 'سُجّلت وجبات في أيام قليلة هذا الأسبوع، فلا توجد بيانات كافية للحكم على الالتزام بالخطة.';
+        }
+
         $sentence = "بلغ الالتزام بالخطة هذا الأسبوع {$percent}%، بتسجيل {$metrics['total_logs']} وجبة.";
 
         $sentence .= match ($metrics['adherence_status']) {

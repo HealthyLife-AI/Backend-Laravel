@@ -2019,6 +2019,10 @@ view is [`/me/adherence` and `/me/progress`](#get-meadherence-and-get-meprogress
   "total_logs": 25,
   "on_plan_logs": 18,
   "off_plan_logs": 7,
+  "logged_days": 6,
+  "window_days": 7,
+  "required_days": 4,
+  "sufficient_data": true,
   "adherence_percent": 72,
   "previous": { "from": "2026-09-01", "to": "2026-09-07", "adherence_percent": 85 },
   "change_pp": -13,
@@ -2033,6 +2037,15 @@ failures — eating the wrong thing, and not logging at all — into one number.
 
 `adherence_percent` is **`null`, not `0`**, when nothing was logged in the
 window: "0% adherent" and "no data yet" are different clinical statements.
+
+It is also `null` when **too few days** were logged (`sufficient_data: false`):
+the rate is over what was logged, so one breakfast in a week would read as 100%.
+`logged_days` of `window_days` is how many days have at least one log;
+`required_days` is how many a rate needs (at least 4 days and half of the
+window: 4 of 7). `window_days` starts no earlier than the day the patient was
+added. The same rule applies to `previous`, and `change_pp` is `null` unless
+both periods have enough data. Say "not enough data" with the day count, never
+a percentage.
 
 `previous` is the equally long window immediately before this one, so the
 two rates are comparable — a 7-day period against the 7 days before it.
@@ -2070,6 +2083,7 @@ patient's data.
 | `stable` | steady or improving — no alert, **even below 70%** |
 | `declining` | fell by at least the material-decline threshold since the previous period — surfaced **even while above 70%** |
 | `stopped_logging` | no log for `ADHERENCE_LATE_AFTER_DAYS` days (default 3, from FR-20's alert rule), or no logs in the window at all |
+| `insufficient_data` | the patient is logging, but on fewer than `required_days` days, so neither a rate nor a direction can be claimed. Only in this response: the stored `adherence_status` on client objects is `null` for it |
 
 Staleness is evaluated **before** the rate: a client who logged one perfect
 meal a fortnight ago scores 100% over any window containing it, and calling
@@ -2093,6 +2107,7 @@ not imply a clinical prediction (BR-14) — see S4-19.
 | `material_decline_pp` | 10 | ⚠️ **placeholder, no clinical source** — see below |
 | `late_after_days` | 3 | FR-20's existing "no log for 3 days" alert rule |
 | `default_window_days` | 7 | dashboard comparison + weekly summary cadence |
+| `sufficient_data.min_days` / `.min_share` | 4 / 0.5 | ⚠️ **placeholder**: "most of the week", to be confirmed with the nutritionists |
 
 > ⚠️ `material_decline_pp` defines how far a rate must fall to count as
 > "materially" declining. BR-14 says only "fallen materially" and neither

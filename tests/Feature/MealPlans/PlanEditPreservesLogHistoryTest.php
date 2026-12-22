@@ -92,10 +92,12 @@ class PlanEditPreservesLogHistoryTest extends TestCase
             ->assertCreated()->json();
         $itemId = $plan['meals'][0]['items'][0]['id'];
 
-        MealLog::create([
-            'subscriber_id' => $subscriber->id, 'food_id' => $food->id, 'meal_item_id' => $itemId,
-            'quantity_grams' => 250, 'logged_at' => CarbonImmutable::now()->subDay(),
-        ]);
+        foreach ([1, 2, 3, 4] as $day) {
+            MealLog::create([
+                'subscriber_id' => $subscriber->id, 'food_id' => $food->id, 'meal_item_id' => $itemId,
+                'quantity_grams' => 250, 'logged_at' => CarbonImmutable::now()->subDays($day),
+            ]);
+        }
 
         $before = $this->getJson("/api/v1/clients/{$subscriber->id}/adherence", $auth)
             ->assertOk()->json('adherence_percent');
