@@ -11,6 +11,7 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use Tests\Concerns\LogsMeals;
 use Tests\TestCase;
 
 /**
@@ -20,7 +21,7 @@ use Tests\TestCase;
  */
 class SummaryPacingTest extends TestCase
 {
-    use RefreshDatabase;
+    use LogsMeals, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -36,13 +37,14 @@ class SummaryPacingTest extends TestCase
 
     private function ok(): array
     {
-        return ['choices' => [['message' => ['content' => json_encode(['summary' => 'التزام جيد هذا الأسبوع مع تسجيل منتظم للوجبات.'])]]]];
+        return ['choices' => [['message' => ['content' => json_encode(['summary' => '100% من الأصناف المسجّلة كانت ضمن الخطة.'])]]]];
     }
 
     private function patients(int $count): void
     {
         $nutritionist = User::factory()->nutritionist()->create();
-        Subscriber::factory()->count($count)->active()->forNutritionist($nutritionist)->create();
+        Subscriber::factory()->count($count)->active()->forNutritionist($nutritionist)->create()
+            ->each(fn (Subscriber $subscriber) => $this->logWeek($subscriber, CarbonImmutable::now()->subWeek()->startOfWeek(), 5));
     }
 
     public function test_the_weekly_run_waits_two_seconds_between_patients(): void

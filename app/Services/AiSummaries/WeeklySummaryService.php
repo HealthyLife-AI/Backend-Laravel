@@ -7,6 +7,7 @@ use App\Models\AiSummary;
 use App\Models\Subscriber;
 use App\Services\Adherence\AdherenceService;
 use App\Services\Ai\OpenAiCompatibleClient;
+use App\Support\ArabicCount;
 use App\Support\ClinicDay;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
@@ -31,11 +32,18 @@ use Illuminate\Support\Sleep;
  * ONLY numbers this system already computed and trusts (adherence rate,
  * alert counts, weight change) and is instructed not to give medical or
  * dietary advice — it may comment on logging behaviour and progress, not
- * prescribe. That instruction is enforced by keeping the output short and
- * length-bounded and by never persisting a summary that fails the
- * non-empty/length check, but — unlike a food_id — nothing here can
- * mechanically verify the model didn't drift into advice anyway. Flagged
- * as a real limitation, not silently treated as equivalent to S3-06's
+ * prescribe.
+ *
+ * What code does enforce:
+ * - The first sentence (how many days were logged) is written here, never by
+ *   the model, so no summary can leave it out.
+ * - With too few logged days (AdherenceService's `sufficient_data`) the model
+ *   is not asked at all: the note says the data is insufficient.
+ * - SummaryTextGuard refuses a note with a figure that was not given, praise,
+ *   or a direction the figures contradict. One more try, then the template.
+ *
+ * Nothing here can mechanically verify the model didn't drift into advice.
+ * Flagged as a real limitation, not silently treated as equivalent to S3-06's
  * validation.
  */
 class WeeklySummaryService
@@ -43,6 +51,9 @@ class WeeklySummaryService
     private const MIN_SUMMARY_LENGTH = 20;
 
     private const MAX_SUMMARY_LENGTH = 700;
+
+    /** A note SummaryTextGuard refuses is asked for once more, with the reason. */
+    private const MAX_TRIES = 2;
 
     /**
      * Seconds to wait before each retry after a 429. The weekly job asks
@@ -59,6 +70,7 @@ class WeeklySummaryService
     public function __construct(
         private readonly AdherenceService $adherence,
         private readonly OpenAiCompatibleClient $llm,
+        private readonly SummaryTextGuard $guard,
     ) {}
 
     /**
@@ -78,15 +90,13 @@ class WeeklySummaryService
         $weekEnd = $weekStart->addDays(6);
         $metrics = $this->collectMetrics($subscriber, $weekStart, $weekEnd);
 
-        $text = null;
-        if ($this->llm->isConfigured()) {
-            $text = $this->tryGenerateWithLlm($metrics, $subscriber);
+        $note = null;
+        if ($metrics['sufficient_data'] && $this->llm->isConfigured()) {
+            $note = $this->tryGenerateWithLlm($metrics, $subscriber);
         }
 
-        $isFallback = $text === null;
-        if ($isFallback) {
-            $text = $this->templatedFallback($metrics);
-        }
+        $isFallback = $note === null;
+        $text = $this->coverageSentence($metrics).' '.($note ?? $this->templatedNote($metrics));
 
         // `whereDate`, not `updateOrCreate(['week_start' => ...])`: a
         // plain equality match against a `date`-cast column is not
@@ -134,9 +144,19 @@ class WeeklySummaryService
             ->get(['id', 'weight_kg']);
 
         return [
-            'adherence_percent' => $adherence['adherence_percent'],
-            'adherence_status' => $adherence['status'],
-            'total_logs' => $adherence['total_logs'],
+            'logged_days' => $adherence['logged_days'],
+            'days_in_week' => $adherence['window_days'],
+            'days_without_log' => max(0, $adherence['window_days'] - $adherence['logged_days']),
+            'required_days' => $adherence['required_days'],
+            'sufficient_data' => $adherence['sufficient_data'],
+            // A log is one food, not a whole meal.
+            'logged_items' => $adherence['total_logs'],
+            'on_plan_items' => $adherence['on_plan_logs'],
+            'off_plan_items' => $adherence['off_plan_logs'],
+            'on_plan_percent' => $adherence['adherence_percent'],
+            'previous_on_plan_percent' => $adherence['previous']['adherence_percent'],
+            'change_pp' => $adherence['change_pp'],
+            'status' => $adherence['status'],
             'alert_counts' => $alertCounts->all(),
             // Signed: negative is a loss, positive a gain — the fallback
             // template and the LLM prompt both read this the same way.
@@ -146,19 +166,56 @@ class WeeklySummaryService
         ];
     }
 
-    /** @param array<string, mixed> $metrics */
+    /**
+     * The model's note, or null when it could not be had or was refused twice.
+     *
+     * @param  array<string, mixed>  $metrics
+     */
     private function tryGenerateWithLlm(array $metrics, Subscriber $subscriber): ?string
     {
+        // `required_days` and `sufficient_data` decide whether the model is asked; they are not part of the note.
+        $facts = array_diff_key($metrics, ['required_days' => 0, 'sufficient_data' => 0]);
         $messages = [
             ['role' => 'system', 'content' => $this->systemPrompt()],
-            ['role' => 'user', 'content' => json_encode($metrics, JSON_UNESCAPED_UNICODE)],
+            ['role' => 'user', 'content' => (string) json_encode($facts, JSON_UNESCAPED_UNICODE)],
         ];
 
+        foreach (range(1, self::MAX_TRIES) as $try) {
+            $response = $this->ask($messages, $subscriber);
+            if ($response === null) {
+                return null;
+            }
+
+            $summary = is_string($response['summary'] ?? null) ? trim($response['summary']) : '';
+            $length = mb_strlen($summary);
+            $problem = $length < self::MIN_SUMMARY_LENGTH || $length > self::MAX_SUMMARY_LENGTH
+                ? 'its length is wrong or the "summary" key is missing'
+                : $this->guard->problem($summary, $metrics);
+
+            if ($problem === null) {
+                return $summary;
+            }
+
+            // The shape and the reason only, never the text: it is about a patient's week.
+            Log::warning('Weekly summary: LLM response failed validation.', ['try' => $try, 'keys' => array_keys($response), 'summary_length' => $length]);
+            $messages[2] = ['role' => 'user', 'content' => "Your previous answer was refused because {$problem}. Write it again, following every rule."];
+        }
+
+        return null;
+    }
+
+    /**
+     * One call to the provider, waiting out its rate limits.
+     *
+     * @param  list<array{role: string, content: string}>  $messages
+     * @return array<string, mixed>|null
+     */
+    private function ask(array $messages, Subscriber $subscriber): ?array
+    {
         $attempt = 0;
         while (true) {
             try {
-                $response = $this->llm->chatJson($messages, [], ['feature' => 'weekly_summary', 'nutritionist_id' => $subscriber->nutritionist_id, 'subscriber_id' => $subscriber->id, 'wait_for_budget' => 70]);
-                break;
+                return $this->llm->chatJson($messages, ['temperature' => 0], ['feature' => 'weekly_summary', 'nutritionist_id' => $subscriber->nutritionist_id, 'subscriber_id' => $subscriber->id, 'wait_for_budget' => 70]);
             } catch (AiGenerationException $e) {
                 if ($e->getCode() === 429 && $attempt < count(self::RATE_LIMIT_BACKOFF_SECONDS)) {
                     // The provider's own Retry-After when it sends one (capped), else the fixed backoff.
@@ -176,17 +233,6 @@ class WeeklySummaryService
                 return null;
             }
         }
-
-        $summary = $response['summary'] ?? null;
-
-        if (! is_string($summary) || mb_strlen(trim($summary)) < self::MIN_SUMMARY_LENGTH || mb_strlen($summary) > self::MAX_SUMMARY_LENGTH) {
-            // The shape only, never the text: it is about a patient's week.
-            Log::warning('Weekly summary: LLM response failed validation, falling back to templated summary.', ['keys' => array_keys($response), 'summary_length' => is_string($summary) ? mb_strlen($summary) : null]);
-
-            return null;
-        }
-
-        return trim($summary);
     }
 
     /**
@@ -204,34 +250,67 @@ class WeeklySummaryService
     private function systemPrompt(): string
     {
         return <<<'PROMPT'
-        You are a clinical assistant writing a SHORT weekly progress note
-        for a nutritionist about one of their clients — never for the
-        client directly, and never a final assessment.
+        You write a SHORT weekly note for a nutritionist about one of their
+        patients. The nutritionist makes clinical decisions from it, so it
+        must be exact and neutral. Never address the patient.
 
-        WRITE THE SUMMARY IN ARABIC. The `summary` value must be Modern
-        Standard Arabic, in a professional clinical register addressed to
-        the nutritionist. Keep numbers in Western digits (e.g. 88%,
-        -0.8 كجم). This is required even though these instructions and
-        the input data are in English.
+        WRITE IN ARABIC: Modern Standard Arabic, professional and plain. Use
+        Western digits (e.g. 88%, 0.8 كجم).
 
-        You will be given this week's numbers only: an adherence
-        percentage (or null if nothing was logged), an adherence status
-        (stable, declining, or stopped_logging), a count of alerts raised
-        by type, and a signed weight change in kg (or null if not enough
-        data). Use ONLY these numbers — never invent a figure that was not
-        given to you.
+        The user message holds this week's figures:
+        - logged_days of days_in_week: days with at least one logged food.
+          days_without_log: days with none. What was eaten on those days is
+          unknown.
+        - logged_items, on_plan_items, off_plan_items: logged foods, and how
+          many of them were on or off the plan. These are foods, not meals.
+        - on_plan_percent: share of the LOGGED foods that were on the plan.
+          It is not adherence over the whole week.
+        - previous_on_plan_percent and change_pp: last week's share and the
+          difference in points; null means there is nothing to compare with.
+        - status: stable, declining or stopped_logging.
+        - alert_counts: alerts raised this week, by type.
+        - weight_change_kg: negative is a loss, positive a gain; null means
+          it was not measured twice this week.
 
-        Write ONE short paragraph (2-4 sentences): name one genuine
-        strength this week, then one area to improve. Do NOT give medical
-        or dietary advice, do NOT suggest specific foods or calorie
-        targets, and do NOT diagnose anything — comment only on logging
-        behaviour and observed progress. If adherence_percent is null,
-        say plainly that there is not enough data yet rather than
-        guessing.
+        RULES
+        1. Use only these figures, exactly as given. Never calculate, round,
+           estimate or add a figure, and never write a number as a word.
+        2. No praise, encouragement, flattery or exaggeration. Do not write
+           words such as ممتاز، رائع، مثالي، كامل، مشجع.
+        3. Say "من الأصناف المسجّلة" whenever you give the percentage. If
+           days_without_log is above 0, say the percentage does not cover the
+           days without a log.
+        4. Do not guess causes, intentions or feelings. No medical or dietary
+           advice, no foods, no calorie targets, no diagnosis.
+        5. Say something improved, fell or stayed the same only if change_pp
+           or weight_change_kg shows it. If one is null, do not describe a
+           trend for it.
+        6. Lead with what most needs the nutritionist's attention: a decline,
+           days without a log, off-plan foods, alerts. If nothing does, just
+           state the figures.
+        7. A sentence with logged_days of days_in_week is already printed
+           before your text; do not repeat it.
+
+        Write 2-3 sentences in one paragraph.
 
         Respond with a single JSON object, no prose, no markdown, matching
         exactly: {"summary": "..."}
         PROMPT;
+    }
+
+    /**
+     * Opens every summary, whoever writes the rest: a rate means nothing
+     * without the number of days behind it.
+     *
+     * @param  array<string, mixed>  $metrics
+     */
+    private function coverageSentence(array $metrics): string
+    {
+        if ($metrics['logged_items'] === 0) {
+            return 'لم تُسجَّل أي وجبات هذا الأسبوع.';
+        }
+
+        return "سُجّلت وجبات في {$metrics['logged_days']} من ".ArabicCount::days($metrics['days_in_week']).' هذا الأسبوع.';
     }
 
     /**
@@ -246,30 +325,37 @@ class WeeklySummaryService
      *
      * @param  array<string, mixed>  $metrics
      */
-    private function templatedFallback(array $metrics): string
+    private function templatedNote(array $metrics): string
     {
-        if ($metrics['total_logs'] === 0) {
-            return 'لم تُسجَّل أي وجبات هذا الأسبوع، فلا توجد بيانات كافية بعد لإعداد ملخص تقدّم.';
+        $sentences = [];
+
+        if (! $metrics['sufficient_data']) {
+            $sentences[] = 'لا توجد بيانات كافية للحكم على الالتزام بالخطة.';
+        } else {
+            $sentences[] = "{$metrics['on_plan_percent']}% من الأصناف المسجّلة كانت ضمن الخطة ({$metrics['on_plan_items']} من {$metrics['logged_items']}).";
+            if ($metrics['days_without_log'] > 0) {
+                $sentences[] = 'لا تشمل هذه النسبة الأيام التي لم يُسجَّل فيها شيء.';
+            }
+
+            $points = abs((float) $metrics['change_pp']);
+            $sentences[] = match (true) {
+                $metrics['change_pp'] === null => 'لا توجد بيانات كافية من الأسبوع السابق للمقارنة.',
+                $metrics['change_pp'] < 0 => "يمثّل ذلك تراجعًا بمقدار {$points} نقطة عن الأسبوع السابق ({$metrics['previous_on_plan_percent']}%).",
+                $metrics['change_pp'] > 0 => "يمثّل ذلك ارتفاعًا بمقدار {$points} نقطة عن الأسبوع السابق ({$metrics['previous_on_plan_percent']}%).",
+                default => 'وهي النسبة نفسها في الأسبوع السابق.',
+            };
         }
 
-        $percent = $metrics['adherence_percent'];
-        if ($percent === null) {
-            return 'سُجّلت وجبات في أيام قليلة هذا الأسبوع، فلا توجد بيانات كافية للحكم على الالتزام بالخطة.';
+        if ($metrics['status'] === AdherenceService::STATUS_STOPPED && $metrics['logged_items'] > 0) {
+            $sentences[] = 'لم يُسجَّل شيء منذ عدة أيام حتى وقت إعداد هذا الملخص.';
         }
-
-        $sentence = "بلغ الالتزام بالخطة هذا الأسبوع {$percent}%، بتسجيل {$metrics['total_logs']} وجبة.";
-
-        $sentence .= match ($metrics['adherence_status']) {
-            'declining' => ' يمثّل هذا تراجعاً عن الأسبوع السابق يستحق المتابعة.',
-            'stopped_logging' => ' التسجيل غير منتظم — قد تفيد متابعة مباشرة مع المريض.',
-            default => ' وقد ظل هذا المستوى مستقراً.',
-        };
 
         if ($metrics['weight_change_kg'] !== null) {
-            $direction = $metrics['weight_change_kg'] < 0 ? 'انخفض' : 'ارتفع';
-            $sentence .= sprintf(' %s الوزن %.1f كجم هذا الأسبوع.', $direction, abs($metrics['weight_change_kg']));
+            $sentences[] = (float) $metrics['weight_change_kg'] === 0.0
+                ? 'لم يتغيّر الوزن بين أول قياس وآخر قياس هذا الأسبوع.'
+                : sprintf('%s الوزن %.1f كجم بين أول قياس وآخر قياس هذا الأسبوع.', $metrics['weight_change_kg'] < 0 ? 'انخفض' : 'ارتفع', abs($metrics['weight_change_kg']));
         }
 
-        return $sentence;
+        return implode(' ', $sentences);
     }
 }

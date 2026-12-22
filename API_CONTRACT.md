@@ -2544,7 +2544,7 @@ Nutritionist-only (`ai_summary.view`), paginated, newest week first.
 {
   "id": 8,
   "week_start": "2026-09-08",
-  "summary_text": "Great consistency logging breakfast this week; try logging dinner more regularly too.",
+  "summary_text": "سُجّلت وجبات في 5 من 7 أيام هذا الأسبوع. 72% من الأصناف المسجّلة كانت ضمن الخطة، ولا تشمل هذه النسبة الأيام دون تسجيل.",
   "is_fallback": false,
   "generated_at": "2026-09-15T07:00:00+00:00"
 }
@@ -2559,10 +2559,10 @@ Nutritionist-only (`ai_summary.view`), paginated, newest week first.
 
 ### What the LLM is given, and isn't
 
-Only numbers this system already computed and trusts: this week's
-adherence percentage (or `null`), its direction status
-(`stable`/`declining`/`stopped_logging`), a count of alerts by type, and a
-signed weight change in kg. **Never** the client's name, conditions,
+Only numbers this system already computed and trusts: logged days of the
+week, logged / on-plan / off-plan foods, the on-plan share this week and the
+week before, its direction status, a count of alerts by type, and a signed
+weight change in kg. **Never** the client's name, conditions,
 medications, or any other health-profile field — the summary is about
 *logging behaviour and progress*, not a clinical assessment, and the
 system prompt explicitly forbids medical or dietary advice.
@@ -2579,6 +2579,16 @@ system prompt explicitly forbids medical or dietary advice.
 > restricting the input and validating the output shape, not by any check
 > that could catch prose drifting into advice. A real limitation, not
 > silently treated as equivalent to S3-06's food_id validation.
+
+### Exact and neutral, enforced in code
+
+- The first sentence, "logged on N of 7 days", is always written by the server.
+- When the week has `sufficient_data: false` (see the adherence endpoint) the
+  model is not called: the note says the data is insufficient, with
+  `is_fallback: true`.
+- A model note is refused if it states a figure that was not given, praises or
+  exaggerates, contradicts the recorded direction, or is not in Arabic. It is
+  asked for once more with the reason, then the template is used.
 
 ### Two real bugs found verifying this against production's actual database
 
