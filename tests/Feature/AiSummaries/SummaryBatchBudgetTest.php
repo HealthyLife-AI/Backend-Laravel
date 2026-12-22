@@ -10,6 +10,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Tests\Concerns\LogsMeals;
 use Tests\TestCase;
 
 /**
@@ -20,7 +21,7 @@ use Tests\TestCase;
  */
 class SummaryBatchBudgetTest extends TestCase
 {
-    use RefreshDatabase;
+    use LogsMeals, RefreshDatabase;
 
     private Subscriber $patient;
 
@@ -33,6 +34,8 @@ class SummaryBatchBudgetTest extends TestCase
         // Monday 2026-11-23 10:00 clinic time: the week of 2026-11-16 just closed.
         $this->travelTo(CarbonImmutable::parse('2026-11-23 10:00', config('scheduling.timezone')));
         $this->patient = Subscriber::factory()->active()->create(['nutritionist_id' => User::factory()->nutritionist()->create()->id]);
+        // Enough logged days for the model to be asked at all.
+        $this->logWeek($this->patient, CarbonImmutable::parse('2026-11-16', config('scheduling.timezone')), 5);
     }
 
     public function test_a_run_that_starts_while_another_is_running_does_nothing(): void

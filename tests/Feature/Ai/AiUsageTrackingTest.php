@@ -3,9 +3,9 @@
 namespace Tests\Feature\Ai;
 
 use App\Models\AiUsageLog;
+use App\Models\BodyCompositionReading;
 use App\Models\Food;
 use App\Models\HealthProfile;
-use App\Models\MealPlan;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Ai\OpenAiCompatibleClient;
@@ -13,18 +13,20 @@ use App\Services\AiSummaries\WeeklySummaryService;
 use App\Support\ClinicDay;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Tests\Concerns\AuthenticatesForApi;
+use Tests\Concerns\LogsMeals;
 use Tests\TestCase;
 
 /** Real token usage and cost: one row per provider response, no text, cost at read time, a monthly cap on drafts. */
 class AiUsageTrackingTest extends TestCase
 {
-    use AuthenticatesForApi, RefreshDatabase;
+    use AuthenticatesForApi, LogsMeals, RefreshDatabase;
 
     private const SECRET = 'SECRET-PROMPT-سلمى-0599123456';
 
@@ -170,8 +172,8 @@ class AiUsageTrackingTest extends TestCase
 
     public function test_the_weight_insight_logs_its_context(): void
     {
-        \App\Models\BodyCompositionReading::create(['subscriber_id' => $this->subscriber->id, 'recorded_at' => ClinicDay::today()->subDays(14)->toDateString(), 'source' => 'clinic-analyser', 'weight_kg' => 80]);
-        \App\Models\BodyCompositionReading::create(['subscriber_id' => $this->subscriber->id, 'recorded_at' => ClinicDay::today()->toDateString(), 'source' => 'clinic-analyser', 'weight_kg' => 79]);
+        BodyCompositionReading::create(['subscriber_id' => $this->subscriber->id, 'recorded_at' => ClinicDay::today()->subDays(14)->toDateString(), 'source' => 'clinic-analyser', 'weight_kg' => 80]);
+        BodyCompositionReading::create(['subscriber_id' => $this->subscriber->id, 'recorded_at' => ClinicDay::today()->toDateString(), 'source' => 'clinic-analyser', 'weight_kg' => 79]);
         Http::fake(['*' => Http::response($this->reply('{"text":"نزل وزنك شوي. وأخصائيتك بتتابع معك."}', $this->usage(300, 60)))]);
 
         $this->getJson("/api/v1/clients/{$this->subscriber->id}/weight-insight", $this->nutritionistToken)->assertOk();
@@ -197,8 +199,9 @@ class AiUsageTrackingTest extends TestCase
     public function test_the_weekly_summary_logs_its_context(): void
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'k', 'ai.summary.model' => 'openai/gpt-oss-120b']);
-        Http::fake(['*' => Http::response($this->reply('{"summary":"'.str_repeat('ملخص ', 20).'"}', $this->usage(700, 120)))]);
+        Http::fake(['*' => Http::response($this->reply('{"summary":"'.str_repeat('ملخص ', 10).'"}', $this->usage(700, 120)))]);
 
+        $this->logWeek($this->subscriber, CarbonImmutable::parse('2026-10-19'), 5);
         app(WeeklySummaryService::class)->generateForWeek($this->subscriber, CarbonImmutable::parse('2026-10-19'));
 
         $row = AiUsageLog::sole();
@@ -498,7 +501,7 @@ class AiUsageTrackingTest extends TestCase
 
     public function test_the_prune_job_is_scheduled_daily(): void
     {
-        $events = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())->filter(fn ($e) => str_contains($e->command, 'ai-usage:prune'));
+        $events = collect(app(Schedule::class)->events())->filter(fn ($e) => str_contains($e->command, 'ai-usage:prune'));
 
         $this->assertCount(1, $events);
         $this->assertSame('0 4 * * *', $events->first()->expression);

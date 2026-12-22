@@ -16,6 +16,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\LogsMeals;
 use Tests\TestCase;
 
 /**
@@ -26,7 +28,10 @@ use Tests\TestCase;
  */
 class WeeklySummaryServiceTest extends TestCase
 {
-    use RefreshDatabase;
+    use LogsMeals, RefreshDatabase;
+
+    /** A note that matches a week of 5 logged days, 4 of the 5 foods on the plan. */
+    private const GOOD = '80% من الأصناف المسجّلة كانت ضمن الخطة، ولا تشمل هذه النسبة 2 من أيام الأسبوع دون تسجيل.';
 
     protected function setUp(): void
     {
@@ -38,7 +43,12 @@ class WeeklySummaryServiceTest extends TestCase
     {
         $nutritionist = User::factory()->nutritionist()->create();
 
-        return Subscriber::factory()->active()->create(['nutritionist_id' => $nutritionist->id]);
+        return Subscriber::factory()->active()->create(['nutritionist_id' => $nutritionist->id, 'created_at' => now()->subMonths(2)]);
+    }
+
+    private function useLlm(): void
+    {
+        config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
     }
 
     private function weekStart(): CarbonImmutable
@@ -86,21 +96,23 @@ class WeeklySummaryServiceTest extends TestCase
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
         $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
 
         Http::fake(['*' => Http::response($this->chatCompletion([
-            'summary' => 'Great consistency logging breakfast this week; try logging dinner more regularly too.',
+            'summary' => self::GOOD,
         ]))]);
 
         $summary = app(WeeklySummaryService::class)->generateForWeek($subscriber, $this->weekStart());
 
         $this->assertFalse($summary->is_fallback);
-        $this->assertSame('Great consistency logging breakfast this week; try logging dinner more regularly too.', $summary->summary_text);
+        $this->assertSame('سُجّلت وجبات في 5 من 7 أيام هذا الأسبوع. 80% من الأصناف المسجّلة كانت ضمن الخطة، ولا تشمل هذه النسبة 2 من أيام الأسبوع دون تسجيل.', $summary->summary_text);
     }
 
     public function test_falls_back_when_the_llm_response_is_too_short(): void
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
         $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
 
         Http::fake(['*' => Http::response($this->chatCompletion(['summary' => 'Good.']))]);
 
@@ -113,6 +125,7 @@ class WeeklySummaryServiceTest extends TestCase
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
         $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
 
         Http::fake(['*' => Http::response($this->chatCompletion(['note' => 'not the right key']))]);
 
@@ -125,6 +138,7 @@ class WeeklySummaryServiceTest extends TestCase
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
         $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
 
         Http::fake(['*' => Http::response(null, 500)]);
 
@@ -138,12 +152,13 @@ class WeeklySummaryServiceTest extends TestCase
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
         $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
         Sleep::fake();
 
         Http::fakeSequence()
             ->push(null, 429)
             ->push(null, 429)
-            ->push($this->chatCompletion(['summary' => 'التزام جيد هذا الأسبوع مع تسجيل منتظم للوجبات.']));
+            ->push($this->chatCompletion(['summary' => self::GOOD]));
 
         $summary = app(WeeklySummaryService::class)->generateForWeek($subscriber, $this->weekStart());
 
@@ -155,6 +170,7 @@ class WeeklySummaryServiceTest extends TestCase
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
         $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
         Sleep::fake();
 
         Http::fake(['*' => Http::response(null, 429)]);
@@ -170,6 +186,7 @@ class WeeklySummaryServiceTest extends TestCase
     {
         config(['ai.summary.base_url' => 'https://fake-llm.test', 'ai.summary.api_key' => 'test-key', 'ai.summary.model' => 'test-model']);
         $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
 
         Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => 'not json']]]])]);
 
@@ -318,5 +335,91 @@ class WeeklySummaryServiceTest extends TestCase
             Alert::TYPE_MILESTONE => 1,
             Alert::TYPE_NO_LOG => 2,
         ], $counts);
+    }
+
+    // --- exact and neutral ----------------------------------------------
+
+    /** The reported bug: one breakfast in a week was summarised as "التزامًا كاملًا بنسبة 100٪". */
+    public function test_a_week_with_one_logged_day_says_so_and_never_asks_the_model(): void
+    {
+        $this->useLlm();
+        Http::fake();
+        $subscriber = $this->makeSubscriber();
+        $subscriber->forceFill(['last_logged_at' => now()->subDay()])->save();
+        $this->logWeek($subscriber, $this->weekStart(), 1);
+
+        $summary = app(WeeklySummaryService::class)->generateForWeek($subscriber, $this->weekStart());
+
+        Http::assertNothingSent();
+        $this->assertTrue($summary->is_fallback);
+        $this->assertSame('سُجّلت وجبات في 1 من 7 أيام هذا الأسبوع. لا توجد بيانات كافية للحكم على الالتزام بالخطة.', $summary->summary_text);
+    }
+
+    public function test_the_model_gets_the_logged_days_and_no_praise_instruction(): void
+    {
+        $this->useLlm();
+        Http::fake(['*' => Http::response($this->chatCompletion(['summary' => self::GOOD]))]);
+        $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
+
+        app(WeeklySummaryService::class)->generateForWeek($subscriber, $this->weekStart());
+
+        Http::assertSent(function ($request) {
+            $facts = json_decode($request['messages'][1]['content'], true);
+
+            return $request['temperature'] === 0
+                && [$facts['logged_days'], $facts['days_in_week'], $facts['days_without_log'], $facts['on_plan_items'], $facts['logged_items']] === [5, 7, 2, 4, 5]
+                && ! str_contains($request['messages'][0]['content'], 'strength');
+        });
+    }
+
+    #[DataProvider('refusedNotes')]
+    public function test_an_inexact_or_flattering_note_is_refused(string $note): void
+    {
+        $this->useLlm();
+        Http::fake(['*' => Http::response($this->chatCompletion(['summary' => $note]))]);
+        $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
+        foreach ([80.0, 80.6] as $day => $kg) {
+            $subscriber->bodyCompositionReadings()->create(['recorded_at' => $this->weekStart()->addDays($day * 3)->toDateString(), 'weight_kg' => $kg]);
+        }
+
+        $summary = app(WeeklySummaryService::class)->generateForWeek($subscriber, $this->weekStart());
+
+        Http::assertSentCount(2);
+        $this->assertTrue($summary->is_fallback);
+        $this->assertStringContainsString('80% من الأصناف المسجّلة كانت ضمن الخطة (4 من 5)', $summary->summary_text);
+        $this->assertStringContainsString('ارتفع الوزن 0.6 كجم', $summary->summary_text);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function refusedNotes(): array
+    {
+        return [
+            'an invented percentage in Arabic digits' => ['حقق المريض التزامًا بنسبة ١٠٠٪ من الأصناف المسجّلة خلال الأسبوع.'],
+            'a count passed off as a percentage' => ['كانت 5 بالمئة من الأصناف المسجّلة ضمن الخطة هذا الأسبوع.'],
+            'an invented count' => ['سجّل المريض 12 صنفًا هذا الأسبوع، منها 4 ضمن الخطة.'],
+            'praise' => ['أداء ممتاز، 80% من الأصناف المسجّلة ضمن الخطة.'],
+            'exaggeration with diacritics' => ['أظهر المريض التزامًا كامِلًا بالخطة خلال هذا الأسبوع.'],
+            'the wrong weight direction' => ['80% من الأصناف المسجّلة ضمن الخطة، وانخفض الوزن 0.6 كجم.'],
+            'an improvement with nothing to compare' => ['تحسّن التزام المريض بالخطة، وكانت 80% من الأصناف المسجّلة ضمنها.'],
+            'not Arabic' => ['80% of the logged foods were on the plan this week.'],
+        ];
+    }
+
+    public function test_a_refused_note_is_asked_for_once_more_with_the_reason(): void
+    {
+        $this->useLlm();
+        Http::fakeSequence()
+            ->push($this->chatCompletion(['summary' => 'التزام رائع من المريض خلال هذا الأسبوع بالخطة.']))
+            ->push($this->chatCompletion(['summary' => self::GOOD]));
+        $subscriber = $this->makeSubscriber();
+        $this->logWeek($subscriber, $this->weekStart(), 5, onPlan: 4);
+
+        $summary = app(WeeklySummaryService::class)->generateForWeek($subscriber, $this->weekStart());
+
+        $this->assertFalse($summary->is_fallback);
+        $this->assertStringEndsWith(self::GOOD, $summary->summary_text);
+        $this->assertStringContainsString('praises', Http::recorded()[1][0]['messages'][2]['content']);
     }
 }

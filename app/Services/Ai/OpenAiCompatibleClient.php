@@ -238,7 +238,7 @@ class OpenAiCompatibleClient
         $body = [
             'model' => $this->setting('model'),
             'messages' => $messages,
-            'temperature' => 0.4,
+            'temperature' => $options['temperature'] ?? 0.4,
         ] + ($jsonMode ? ['response_format' => ['type' => 'json_object']] : []) + $options;
 
         $timeout = (float) $this->setting('timeout');
