@@ -1703,6 +1703,42 @@ one, and so does about every 15 minutes of use); no address or device is sent.
 everyone `q` finds, whichever one is listed, and `meta.activity_days` carries
 the limits: `{ "active": 7, "away": 30 }`.
 
+### Which patients still use the app (admin, 2026-12-28)
+
+`GET /admin/clients?q&activity&page` (permission `users.manage`) lists the
+patients in follow-up by file number. It never says who a patient is: the
+privacy policy tells them that their data is shared with their nutritionist
+only, so there is no name, contact or health data here, and `q` does not look
+in them (an answer to a name would tell that this person is a patient).
+
+```json
+{
+  "data": [
+    {
+      "id": 674,
+      "code": "PT-101",
+      "nutritionist": { "id": 5, "name": "د. ليلى حداد" },
+      "last_active_at": "2026-12-28T07:40:00+00:00",
+      "activity": "active",
+      "created_at": "2026-10-02T09:12:00+00:00"
+    }
+  ],
+  "meta": {
+    "current_page": 1, "last_page": 1, "total": 1, "per_page": 20,
+    "activity": { "active": 1, "away": 0, "stopped": 0, "none": 0 },
+    "activity_days": { "active": 7, "away": 30 }
+  }
+}
+```
+
+- `last_active_at` and `activity` are the ones the patient's own nutritionist
+  gets from `GET /clients`: the newest session, or a meal logged since.
+- `code` is unique for one nutritionist, not on the platform: read it with
+  `nutritionist`.
+- `q` finds a file number or a nutritionist's name. `activity` and the two
+  `meta` fields work as in `GET /admin/nutritionists`.
+- Ended follow-ups and demo patients are left out of the list and the counts.
+
 ## Account deletion (BR-18)
 
 ### `DELETE /me/account`

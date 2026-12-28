@@ -79,10 +79,7 @@ class AdminNutritionistController extends Controller
                 'total' => $realTotal,
                 'demo_count' => $page->total() - $realTotal,
                 'per_page' => $page->perPage(),
-                // Of everyone the search finds, whichever activity is listed.
-                'activity' => collect(AccountActivity::cases())
-                    ->mapWithKeys(fn (AccountActivity $case) => [$case->value => $case->narrow($found()->notDemo())->count()]),
-                'activity_days' => ['active' => AccountActivity::ACTIVE_DAYS, 'away' => AccountActivity::AWAY_DAYS],
+                ...AccountActivity::summary(fn () => $found()->notDemo()),
             ],
         ]);
     }
