@@ -725,6 +725,8 @@ internal model name, the API and UI both say "client"):
   "archived_at": null,
   "adherence_status": null,
   "last_logged_at": null,
+  "last_active_at": null,
+  "activity": "none",
   "created_at": "2026-09-06T09:54:30+00:00"
 }
 ```
@@ -742,6 +744,14 @@ internal model name, the API and UI both say "client"):
   so it matches that morning's alerts. `null` means it has never been
   computed for that client — never fabricated to look populated. It describes DIRECTION, not level
   (BR-14); see "Status is direction, not level".
+- `last_active_at`: when the patient last used the app or its website, to about
+  15 minutes: their newest session token, or `last_logged_at` when that is
+  later (a password reset by the nutritionist deletes the tokens). No address
+  or device is sent. `null` when neither exists.
+- `activity`: what that says, with the limits the admin's list has for
+  nutritionists: `active` (within 7 days), `away` (8 to 30 days ago), `stopped`
+  (longer ago) or `none` (`last_active_at` is `null`). It is about using the
+  app; `adherence_status` is about logging meals.
 
 ### `POST /clients`
 

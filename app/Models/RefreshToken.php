@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -20,6 +21,17 @@ class RefreshToken extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * For a list of people: when the user whose id is in `$column` last got a token (AccountActivity).
+     * One step in the (user_id, created_at) index per row, which max() would not be.
+     *
+     * @return Builder<RefreshToken>
+     */
+    public static function newestTimeOf(string $column): Builder
+    {
+        return self::query()->select('created_at')->whereColumn('user_id', $column)->latest()->limit(1);
     }
 
     public function isExpired(): bool
