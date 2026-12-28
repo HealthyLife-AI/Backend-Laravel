@@ -1673,6 +1673,26 @@ the environment:
 The admin panel shows a warning while `version_set` or `policy_url_set` is
 `false`. Nothing is refused because of it.
 
+### Nutritionists and their last activity (admin)
+
+`GET /admin/nutritionists?q&activity&page` lists every nutritionist account.
+Each row says when that person last used the dashboard, and nothing about their
+patients beyond the two counts it already had:
+
+```json
+{ "last_active_at": "2026-12-28T07:40:00+00:00", "activity": "active" }
+```
+
+`last_active_at` is the time of their newest session token (signing in makes
+one, and so does about every 15 minutes of use); no address or device is sent.
+`activity` is `active` (within 7 days), `away` (8 to 30 days ago), `stopped`
+(longer ago) or `none` (no session on record, `last_active_at: null`).
+`?activity=` narrows the list to one of them; another value is ignored.
+
+`meta.activity` counts the four (demo accounts left out, like `total`) for
+everyone `q` finds, whichever one is listed, and `meta.activity_days` carries
+the limits: `{ "active": 7, "away": 30 }`.
+
 ## Account deletion (BR-18)
 
 ### `DELETE /me/account`

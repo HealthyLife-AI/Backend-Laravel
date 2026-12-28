@@ -115,7 +115,8 @@ class User extends Authenticatable
     }
 
     /**
-     * Non-expired, unused refresh tokens issued to this user.
+     * Every refresh token issued to this user, used and expired ones included.
+     * The newest one's time is when they were last here (NutritionistActivity).
      */
     public function refreshTokens(): HasMany
     {
