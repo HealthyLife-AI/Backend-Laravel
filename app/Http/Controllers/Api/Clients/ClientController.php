@@ -40,7 +40,7 @@ class ClientController extends Controller
      */
     public function index(ListClientsRequest $request): AnonymousResourceCollection
     {
-        $query = Subscriber::query()->with(['user', 'patientGoal'])->withCount(['proposals as pending_proposals_count' => fn ($q) => $q->where('status', 'pending')]);
+        $query = Subscriber::query()->withLastSession()->with(['user', 'patientGoal'])->withCount(['proposals as pending_proposals_count' => fn ($q) => $q->where('status', 'pending')]);
 
         // Archived patients are a separate list, never mixed into the roster.
         if ($request->boolean('archived')) {

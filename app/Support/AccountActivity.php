@@ -7,15 +7,17 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Who still uses the dashboard and who stopped, for the admin's list, without
- * opening anything about a nutritionist's patients. It comes from the time of
- * the newest session token and nothing else: signing in makes one, and so does
- * every JWT_TTL minutes of use, so the time is right to about 15 minutes.
+ * Who still uses the platform and who stopped: nutritionists for the admin
+ * (without opening anything about their patients), patients for their own
+ * nutritionist. It comes from the time of the newest session token: signing in
+ * makes one, and so does every JWT_TTL minutes of use, so the time is right to
+ * about 15 minutes. For a patient a meal logged counts too, see
+ * Subscriber::lastActiveAt().
  *
  * Tokens are never cleaned up today. If that changes, keep each user's newest
  * one, or everybody who stopped turns into `None`.
  */
-enum NutritionistActivity: string
+enum AccountActivity: string
 {
     /** Used it in the last ACTIVE_DAYS days. */
     case Active = 'active';

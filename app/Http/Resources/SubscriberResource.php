@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Subscriber;
 use App\Services\Consent\ConsentService;
+use App\Support\AccountActivity;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -31,6 +32,8 @@ class SubscriberResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $lastActiveAt = $this->lastActiveAt();
+
         return [
             'id' => $this->id,
             'code' => $this->code,
@@ -46,6 +49,9 @@ class SubscriberResource extends JsonResource
             'archived_at' => $this->archived_at?->toIso8601String(),
             'adherence_status' => $this->adherence_status,
             'last_logged_at' => $this->last_logged_at?->toIso8601String(),
+            // «آخر نشاط»: when they last used the app, and what that says.
+            'last_active_at' => $lastActiveAt?->toIso8601String(),
+            'activity' => AccountActivity::of($lastActiveAt)->value,
             'created_at' => $this->created_at->toIso8601String(),
             // Patient-proposed profile changes awaiting the nutritionist (only on the roster).
             $this->mergeWhen(isset($this->pending_proposals_count), fn () => ['pending_proposals_count' => (int) $this->pending_proposals_count]),

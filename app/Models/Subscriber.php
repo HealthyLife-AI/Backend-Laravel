@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToNutritionist;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -164,6 +165,27 @@ class Subscriber extends Model
     public function isArchived(): bool
     {
         return $this->archived_at !== null;
+    }
+
+    /**
+     * When the patient last used the app or its website: their newest session,
+     * or a meal logged since. The meal still answers after the nutritionist
+     * resets the password, which deletes every session.
+     */
+    public function lastActiveAt(): ?CarbonInterface
+    {
+        $session = array_key_exists('last_session_at', $this->attributes)
+            ? $this->last_session_at
+            : $this->user->refreshTokens()->latest()->value('created_at');
+
+        return collect([$session, $this->last_logged_at])->filter()->max();
+    }
+
+    /** For a list: what lastActiveAt() needs comes with the rows instead of once per patient. */
+    public function scopeWithLastSession(Builder $query): void
+    {
+        $query->addSelect(['last_session_at' => RefreshToken::newestTimeOf($query->qualifyColumn('user_id'))])
+            ->withCasts(['last_session_at' => 'datetime']);
     }
 
     /**

@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\RefreshToken;
 use App\Models\User;
-use App\Support\NutritionistActivity;
+use App\Support\AccountActivity;
 use App\Support\RegionalCountry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -33,7 +33,7 @@ class AdminNutritionistController extends Controller
     {
         $term = trim((string) $request->query('q', ''));
         // Optional; a value it does not know shows everyone.
-        $activity = NutritionistActivity::tryFrom((string) $request->query('activity', ''));
+        $activity = AccountActivity::tryFrom((string) $request->query('activity', ''));
 
         $found = fn (): Builder => User::role('nutritionist')->when($term !== '', fn ($q) => $q->where(
             fn ($w) => $w->where('name', 'like', "%{$term}%")->orWhere('email', 'like', "%{$term}%")
@@ -42,7 +42,7 @@ class AdminNutritionistController extends Controller
 
         $page = $listed()
             ->with('nutritionistProfile')
-            ->addSelect(['last_active_at' => RefreshToken::query()->select('created_at')->whereColumn('user_id', 'users.id')->latest()->limit(1)])
+            ->addSelect(['last_active_at' => RefreshToken::newestTimeOf('users.id')])
             ->withCasts(['last_active_at' => 'datetime'])
             ->withCount([
                 'subscribers as clients_count' => fn ($q) => $q->withoutGlobalScopes(),
@@ -69,7 +69,7 @@ class AdminNutritionistController extends Controller
                 'clients_count' => (int) $user->clients_count,
                 'active_clients_count' => (int) $user->active_clients_count,
                 'last_active_at' => $user->last_active_at?->toIso8601String(),
-                'activity' => NutritionistActivity::of($user->last_active_at)->value,
+                'activity' => AccountActivity::of($user->last_active_at)->value,
                 'is_demo' => (bool) $user->is_demo,
                 'created_at' => $user->created_at?->toIso8601String(),
             ]),
@@ -80,9 +80,9 @@ class AdminNutritionistController extends Controller
                 'demo_count' => $page->total() - $realTotal,
                 'per_page' => $page->perPage(),
                 // Of everyone the search finds, whichever activity is listed.
-                'activity' => collect(NutritionistActivity::cases())
-                    ->mapWithKeys(fn (NutritionistActivity $case) => [$case->value => $case->narrow($found()->notDemo())->count()]),
-                'activity_days' => ['active' => NutritionistActivity::ACTIVE_DAYS, 'away' => NutritionistActivity::AWAY_DAYS],
+                'activity' => collect(AccountActivity::cases())
+                    ->mapWithKeys(fn (AccountActivity $case) => [$case->value => $case->narrow($found()->notDemo())->count()]),
+                'activity_days' => ['active' => AccountActivity::ACTIVE_DAYS, 'away' => AccountActivity::AWAY_DAYS],
             ],
         ]);
     }
