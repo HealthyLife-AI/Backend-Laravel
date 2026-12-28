@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\Account\AccountController;
 use App\Http\Controllers\Api\Account\NutritionistAccountController;
 use App\Http\Controllers\Api\Admin\AdminAiUsageController;
+use App\Http\Controllers\Api\Admin\AdminClientController;
 use App\Http\Controllers\Api\Admin\AdminFoodController;
 use App\Http\Controllers\Api\Admin\AdminNutritionistController;
 use App\Http\Controllers\Api\Admin\AdminOverviewController;
@@ -559,6 +560,8 @@ Route::prefix('v1')->name('api.')->group(function () {
             Route::get('overview', AdminOverviewController::class)->name('overview');
             Route::get('nutritionists', [AdminNutritionistController::class, 'index'])->name('nutritionists.index');
             Route::put('nutritionists/{nutritionist}/country', [AdminNutritionistController::class, 'setCountry'])->whereNumber('nutritionist')->name('nutritionists.country');
+            // Who still uses the app, by file number. Never who the patient is.
+            Route::get('clients', [AdminClientController::class, 'index'])->name('clients.index');
         });
     });
 

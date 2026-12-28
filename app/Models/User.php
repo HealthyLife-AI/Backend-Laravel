@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -121,6 +122,12 @@ class User extends Authenticatable
     public function refreshTokens(): HasMany
     {
         return $this->hasMany(RefreshToken::class);
+    }
+
+    /** Has a session made since then, or ever when no time is given (AccountActivity). */
+    public function scopeUsedSince(Builder $query, ?CarbonInterface $since = null): void
+    {
+        $query->whereHas('refreshTokens', fn (Builder $tokens) => $tokens->when($since, fn ($made) => $made->where('created_at', '>=', $since)));
     }
 
     /**

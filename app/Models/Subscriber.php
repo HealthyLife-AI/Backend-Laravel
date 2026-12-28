@@ -181,6 +181,19 @@ class Subscriber extends Model
         return collect([$session, $this->last_logged_at])->filter()->max();
     }
 
+    /**
+     * lastActiveAt() as a condition: a session made or a meal logged since then, or ever when no time is given
+     * (AccountActivity). `whereNotNull` keeps the answer yes or no, so that "not used since" finds who never logged.
+     */
+    public function scopeUsedSince(Builder $query, ?CarbonInterface $since = null): void
+    {
+        $session = RefreshToken::query()->whereColumn('refresh_tokens.user_id', $query->qualifyColumn('user_id'))
+            ->when($since, fn (Builder $made) => $made->where('refresh_tokens.created_at', '>=', $since));
+        $meal = fn (Builder $logged) => $logged->whereNotNull('last_logged_at')->when($since, fn ($at) => $at->where('last_logged_at', '>=', $since));
+
+        $query->where(fn (Builder $used) => $used->whereExists($session)->orWhere($meal));
+    }
+
     /** For a list: what lastActiveAt() needs comes with the rows instead of once per patient. */
     public function scopeWithLastSession(Builder $query): void
     {
