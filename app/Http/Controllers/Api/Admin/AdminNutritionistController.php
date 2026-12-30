@@ -12,7 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** Every nutritionist account on the platform, with how many clients each has and when each was last here. */
+/** Every nutritionist account on the platform: how many clients and recipes each has, and when each was last here. */
 class AdminNutritionistController extends Controller
 {
     /**
@@ -43,10 +43,14 @@ class AdminNutritionistController extends Controller
         $page = $listed()
             ->with('nutritionistProfile')
             ->addSelect(['last_active_at' => RefreshToken::newestTimeOf('users.id')])
-            ->withCasts(['last_active_at' => 'datetime'])
+            // A dish is added once: a later version is an edit, and one archived since was still added.
+            ->withMax(['recipes as last_recipe_at' => fn ($q) => $q->withoutGlobalScopes()->where('version', 1)], 'created_at')
+            ->withCasts(['last_active_at' => 'datetime', 'last_recipe_at' => 'datetime'])
             ->withCount([
                 'subscribers as clients_count' => fn ($q) => $q->withoutGlobalScopes(),
                 'subscribers as active_clients_count' => fn ($q) => $q->withoutGlobalScopes()->active(),
+                // The same recipes their own list shows, so an older version of a dish is not counted again.
+                'recipes as recipes_count' => fn ($q) => $q->withoutGlobalScopes()->whereNull('archived_at'),
             ])
             // id breaks created_at ties (rows made in the same second), so
             // paging is stable instead of depending on the engine's order.
@@ -68,6 +72,8 @@ class AdminNutritionistController extends Controller
                 'country' => $user->country ?: RegionalCountry::default(),
                 'clients_count' => (int) $user->clients_count,
                 'active_clients_count' => (int) $user->active_clients_count,
+                'recipes_count' => (int) $user->recipes_count,
+                'last_recipe_at' => $user->last_recipe_at?->toIso8601String(),
                 'last_active_at' => $user->last_active_at?->toIso8601String(),
                 'activity' => AccountActivity::of($user->last_active_at)->value,
                 'is_demo' => (bool) $user->is_demo,
