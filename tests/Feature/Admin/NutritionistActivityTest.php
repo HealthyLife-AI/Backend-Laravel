@@ -127,7 +127,7 @@ class NutritionistActivityTest extends TestCase
         $answer = $this->list('?q=Going');
 
         $this->assertSame(
-            ['id', 'name', 'email', 'phone', 'clinic_name', 'country', 'clients_count', 'active_clients_count', 'last_active_at', 'activity', 'is_demo', 'created_at'],
+            ['id', 'name', 'email', 'phone', 'clinic_name', 'country', 'clients_count', 'active_clients_count', 'recipes_count', 'last_recipe_at', 'last_active_at', 'activity', 'is_demo', 'created_at'],
             array_keys($answer->json('data.0')),
         );
         foreach (['203.0.113.7', 'Test browser', $patient->user->name] as $private) {

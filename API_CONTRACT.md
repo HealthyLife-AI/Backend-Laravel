@@ -1699,6 +1699,19 @@ one, and so does about every 15 minutes of use); no address or device is sent.
 (longer ago) or `none` (no session on record, `last_active_at: null`).
 `?activity=` narrows the list to one of them; another value is ignored.
 
+Each row also says whether they build recipes of their own (2026-12-30,
+additive):
+
+```json
+{ "recipes_count": 4, "last_recipe_at": "2026-12-27T15:10:00+00:00" }
+```
+
+`recipes_count` is what their own list holds (`GET /recipes`): an archived
+recipe is not counted, and a dish edited while a plan uses it counts once.
+`last_recipe_at` is when they last added a recipe, archived since or not;
+editing one does not move it, and it is `null` when they never added any. What
+the recipes are (name, ingredients, photo) is not sent.
+
 `meta.activity` counts the four (demo accounts left out, like `total`) for
 everyone `q` finds, whichever one is listed, and `meta.activity_days` carries
 the limits: `{ "active": 7, "away": 30 }`.

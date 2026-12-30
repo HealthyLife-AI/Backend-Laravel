@@ -115,6 +115,12 @@ class User extends Authenticatable
         return $this->hasMany(Subscriber::class, 'nutritionist_id');
     }
 
+    /** The dishes this nutritionist built. One that was edited while a plan used it has a row for each version. */
+    public function recipes(): HasMany
+    {
+        return $this->hasMany(Recipe::class, 'nutritionist_id');
+    }
+
     /**
      * Every refresh token issued to this user, used and expired ones included.
      * The newest one's time is when they were last here (AccountActivity).
