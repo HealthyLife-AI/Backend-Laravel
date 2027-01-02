@@ -161,9 +161,11 @@ class EnglishFoodSearchTest extends TestCase
             DB::enableQueryLog();
             $this->search($q);
 
-            return count(array_filter(array_column(DB::getQueryLog(), 'query'), fn (string $sql) => str_contains($sql, 'from "foods"')));
+            // SQLite quotes a table's name with ", MySQL with `.
+            return count(array_filter(array_column(DB::getQueryLog(), 'query'), fn (string $sql) => preg_match('/from ["`]foods["`]/', $sql) === 1));
         };
 
+        $this->assertGreaterThan(0, $count('bread'));
         $this->assertSame($count('bread'), $count('خبز الشوفان'));
         $this->assertSame($count('bread') + 1, $count('rye bread'));
     }
