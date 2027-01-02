@@ -2355,7 +2355,7 @@ Accepts `specialty`, `clinic_name`, `gender`, `whatsapp_number`, `reply_hours`, 
 
 | field | rules |
 |---|---|
-| `timezone` | optional IANA zone (`Asia/Kuwait`), by its older name too (`Europe/Kiev`), which browsers still send; `null` clears it; anything PHP doesn't know (`GMT+3`) is `422`. Omitted: left as it is |
+| `timezone` | optional IANA zone (`Asia/Kuwait`). An older name that browsers still send (`Europe/Kiev`) is saved, and answered, as the name of today (`Europe/Kyiv`); `null` clears it; anything else (`GMT+3`) is `422`. Omitted: left as it is |
 | `reply_hours` | optional free text, max 100 characters (e.g. «الأحد–الخميس 9–5»), not parsed; `null` clears it. Shown to patients |
 | `gender` | optional, `male` \| `female`; `null` clears it |
 | `whatsapp_number` | optional, **E.164**: a leading `+`, then 8–15 digits, the first not `0`, no spaces or dashes (`^\+[1-9]\d{7,14}$`); `null` clears it. Anything else is `422` |

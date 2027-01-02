@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Nutritionists;
 
 use App\Models\NutritionistProfile;
+use App\Support\ClinicDay;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,6 +20,13 @@ class UpdateNutritionistProfileRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('timezone')) {
+            $this->merge(['timezone' => ClinicDay::nameOfToday($this->input('timezone'))]);
+        }
     }
 
     /**
@@ -40,7 +48,7 @@ class UpdateNutritionistProfileRequest extends FormRequest
 
             // X-01: the clinic zone (IANA, e.g. Asia/Kuwait). Stored on the user, not the
             // profile; a patient without an override or a phone zone lives in it.
-            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all_with_bc'],
+            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all'],
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Models\Subscriber;
 use App\Models\User;
 use App\Support\ClinicDay;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -81,7 +82,7 @@ class SignUpTimezoneTest extends TestCase
     public static function zones(): array
     {
         return [
-            'a name from before it was renamed' => ['Europe/Kiev', 'Europe/Kiev'],
+            'a name from before it was renamed' => ['Europe/Kiev', 'Europe/Kyiv'],
             'a browser that hides its clock' => ['UTC', null],
             'the same, by its other name' => ['Etc/UTC', null],
             'a name nobody knows' => ['Mars/Olympus', null],
@@ -110,13 +111,25 @@ class SignUpTimezoneTest extends TestCase
     }
 
     /** Chrome still calls Kyiv "Europe/Kiev"; the settings refused it, and a phone that said so was refused too. */
-    public function test_a_name_from_before_it_was_renamed_can_be_saved_everywhere(): void
+    public function test_a_name_from_before_it_was_renamed_is_saved_by_its_name_of_today(): void
     {
         $this->register()->assertCreated();
         $patient = User::factory()->client($this->emma())->create();
+        $file = Subscriber::factory()->create(['user_id' => $patient->id, 'nutritionist_id' => $this->emma()->id]);
 
-        $this->putJson('/api/v1/me/nutritionist-profile', ['timezone' => 'Europe/Kiev'], $this->bearerFor($this->emma()))->assertOk()->assertJsonPath('timezone', 'Europe/Kiev');
-        $this->putJson('/api/v1/me/notification-preferences', ['timezone' => 'Europe/Kiev'], $this->bearerFor($patient))->assertOk()->assertJsonPath('effective_timezone', 'Europe/Kiev');
+        $this->putJson('/api/v1/me/nutritionist-profile', ['timezone' => 'Europe/Kiev'], $this->bearerFor($this->emma()))->assertOk()->assertJsonPath('timezone', 'Europe/Kyiv');
+        $this->putJson('/api/v1/me/notification-preferences', ['timezone' => 'Asia/Calcutta'], $this->bearerFor($patient))->assertOk()->assertJsonPath('effective_timezone', 'Asia/Kolkata');
+        $this->putJson("/api/v1/clients/{$file->id}/timezone", ['timezone' => 'Atlantic/Faeroe'], $this->bearerFor($this->emma()))->assertOk()->assertJsonPath('timezone', 'Atlantic/Faroe');
+    }
+
+    /** Which old names a server knows depends on its time zone files, so the answer must not come from them. */
+    public function test_every_name_of_today_is_one_that_any_server_knows(): void
+    {
+        $known = timezone_identifiers_list();
+
+        $this->assertCount(19, ClinicDay::RENAMED_ZONES);
+        $this->assertSame([], array_values(array_diff(ClinicDay::RENAMED_ZONES, $known)));
+        $this->assertSame([], array_values(array_intersect(array_keys(ClinicDay::RENAMED_ZONES), $known)));
     }
 
     public function test_only_a_nutritionist_has_a_clinic_zone_in_the_account(): void

@@ -22,6 +22,32 @@ use Throwable;
  */
 final class ClinicDay
 {
+    /**
+     * Places whose zone was renamed, by the name browsers and phones still send. Whether a server knows an old name
+     * depends on its time zone files, so a zone is only ever saved by its name of today.
+     */
+    public const RENAMED_ZONES = [
+        'Africa/Asmera' => 'Africa/Asmara',
+        'America/Buenos_Aires' => 'America/Argentina/Buenos_Aires',
+        'America/Catamarca' => 'America/Argentina/Catamarca',
+        'America/Coral_Harbour' => 'America/Atikokan',
+        'America/Cordoba' => 'America/Argentina/Cordoba',
+        'America/Godthab' => 'America/Nuuk',
+        'America/Indianapolis' => 'America/Indiana/Indianapolis',
+        'America/Jujuy' => 'America/Argentina/Jujuy',
+        'America/Louisville' => 'America/Kentucky/Louisville',
+        'America/Mendoza' => 'America/Argentina/Mendoza',
+        'Asia/Calcutta' => 'Asia/Kolkata',
+        'Asia/Katmandu' => 'Asia/Kathmandu',
+        'Asia/Rangoon' => 'Asia/Yangon',
+        'Asia/Saigon' => 'Asia/Ho_Chi_Minh',
+        'Atlantic/Faeroe' => 'Atlantic/Faroe',
+        'Europe/Kiev' => 'Europe/Kyiv',
+        'Pacific/Enderbury' => 'Pacific/Kanton',
+        'Pacific/Ponape' => 'Pacific/Pohnpei',
+        'Pacific/Truk' => 'Pacific/Chuuk',
+    ];
+
     public static function timezone(): string
     {
         return (string) config('scheduling.timezone');
@@ -84,7 +110,15 @@ final class ClinicDay
      */
     public static function ofPlace(mixed $zone): ?string
     {
-        return is_string($zone) && str_contains($zone, '/') && ! str_starts_with($zone, 'Etc/') && self::isZone($zone) ? $zone : null;
+        $zone = self::nameOfToday($zone);
+
+        return $zone !== 'UTC' && in_array($zone, timezone_identifiers_list(), true) ? $zone : null;
+    }
+
+    /** "Europe/Kiev" → "Europe/Kyiv"; anything else as it is, for the caller to check. */
+    public static function nameOfToday(mixed $zone): mixed
+    {
+        return is_string($zone) ? self::RENAMED_ZONES[$zone] ?? $zone : $zone;
     }
 
     /**
