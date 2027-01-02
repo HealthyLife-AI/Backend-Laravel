@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Exceptions\ApiCodeException;
+use App\Support\ReaderLanguage;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -29,7 +30,7 @@ class EnforceMinimumAppVersion
 
             if (version_compare($sent, $this->version($minimum) ?? '0.0.0', '<')) {
                 throw new ApiCodeException(
-                    trans('app_update.required', [], $this->locale($request)),
+                    trans('app_update.required', [], ReaderLanguage::of($request)),
                     'app_update_required',
                     426,
                     ['store_url' => config("app_versions.store_url.{$platform}"), 'min_supported' => $minimum],
@@ -44,11 +45,5 @@ class EnforceMinimumAppVersion
     private function version(string $raw): ?string
     {
         return preg_match('/^\d+(?:\.\d+){0,3}/', trim($raw), $m) === 1 ? $m[0] : null;
-    }
-
-    /** Arabic unless the app asked for English: the patients are Arabic first. */
-    private function locale(Request $request): string
-    {
-        return str_starts_with(strtolower((string) $request->header('Accept-Language')), 'en') ? 'en' : 'ar';
     }
 }

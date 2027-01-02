@@ -8,6 +8,7 @@ use App\Models\PatientCheckin;
 use App\Models\Subscriber;
 use App\Services\Checkins\CheckinQuestionnaire;
 use App\Services\Checkins\CheckinService;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -29,14 +30,14 @@ class MyCheckinController extends Controller
     ) {}
 
     /** { id, due_on, questions: [...] } or the JSON literal `null`. */
-    public function current(): Response
+    public function current(Request $request): Response
     {
         $checkin = $this->checkins->current($this->subscriber());
 
         return $this->objectOrNull($checkin === null ? null : [
             'id' => $checkin->id,
             'due_on' => $checkin->due_on->toDateString(),
-            'questions' => $this->questionnaire->forPatient(),
+            'questions' => $this->questionnaire->forPatient(ReaderLanguage::of($request)),
         ]);
     }
 

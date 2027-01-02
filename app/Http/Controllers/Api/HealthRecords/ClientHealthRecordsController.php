@@ -9,6 +9,7 @@ use App\Models\PatientMedication;
 use App\Models\ProfileProposal;
 use App\Models\Subscriber;
 use App\Services\HealthRecords\HealthRecordService;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -66,14 +67,14 @@ class ClientHealthRecordsController extends Controller
     {
         $this->own($subscriber);
 
-        return response()->json(HealthRecordsResource::allergy($this->records->addAllergy($subscriber, $this->records->validated('allergy', $request->all()))), 201);
+        return response()->json(HealthRecordsResource::allergy($this->records->addAllergy($subscriber, $this->records->validated('allergy', $request->all())), ReaderLanguage::of($request)), 201);
     }
 
     public function updateAllergy(Subscriber $subscriber, string $allergy, Request $request): JsonResponse
     {
         $item = $this->allergy($subscriber, $allergy);
 
-        return response()->json(HealthRecordsResource::allergy($this->records->updateAllergy($item, $this->records->validated('allergy', $request->all()))));
+        return response()->json(HealthRecordsResource::allergy($this->records->updateAllergy($item, $this->records->validated('allergy', $request->all())), ReaderLanguage::of($request)));
     }
 
     public function destroyAllergy(Subscriber $subscriber, string $allergy): Response

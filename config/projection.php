@@ -39,4 +39,6 @@ return [
 
     'disclaimer_ar' => 'تقدير تقريبي يعتمد على التزامك، والوزن يتغير يوميًا بسبب الماء والأملاح. أخصائيتك هي اللي بتقيّم تقدمك.',
 
+    'disclaimer_en' => 'A rough estimate that depends on how closely you follow the plan. Weight changes from day to day with water and salt. Your nutritionist is the one who assesses your progress.',
+
 ];

@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\Notifications;
 
 use App\Http\Controllers\Controller;
 use App\Models\PatientNotification;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\Rule;
 
 /** The patient's notification inbox. Only ever their own rows. */
@@ -27,7 +29,7 @@ class MyNotificationController extends Controller
             ->paginate(20);
 
         return response()->json([
-            'data' => collect($page->items())->map(fn (PatientNotification $n) => $this->present($n))->values(),
+            'data' => collect($page->items())->map(fn (PatientNotification $n) => $this->present($n, $request))->values(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
         ]);
     }
@@ -37,7 +39,7 @@ class MyNotificationController extends Controller
         return response()->json(['unread' => $this->mine()->whereNull('read_at')->count()]);
     }
 
-    public function read(string $id): JsonResponse
+    public function read(string $id, Request $request): JsonResponse
     {
         $notification = $this->mine()->findOrFail($id);
 
@@ -45,7 +47,7 @@ class MyNotificationController extends Controller
             $notification->forceFill(['read_at' => now()])->save();
         }
 
-        return response()->json($this->present($notification));
+        return response()->json($this->present($notification, $request));
     }
 
     public function readAll(): JsonResponse
@@ -60,15 +62,25 @@ class MyNotificationController extends Controller
         return PatientNotification::query()->where('user_id', Auth::id());
     }
 
-    /** @return array<string, mixed> */
-    private function present(PatientNotification $n): array
+    /**
+     * The texts are written when the notification is sent, in the language of the patient's app. A reader who says which
+     * language it is showing (the website) gets them in that one: they are fixed sentences, one per type.
+     *
+     * @return array<string, mixed>
+     */
+    private function present(PatientNotification $n, Request $request): array
     {
+        $lang = ReaderLanguage::asked($request);
+        $text = $lang !== null && Lang::hasForLocale("notifications.{$n->type}", $lang)
+            ? trans("notifications.{$n->type}", [], $lang)
+            : ['title' => $n->title, 'body' => $n->body];
+
         return [
             'id' => $n->id,
             'category' => $n->category,
             'type' => $n->type,
-            'title' => $n->title,
-            'body' => $n->body,
+            'title' => $text['title'],
+            'body' => $text['body'],
             'data' => $n->data ?? (object) [],
             'read_at' => $n->read_at?->toIso8601String(),
             'created_at' => $n->created_at->toIso8601String(),

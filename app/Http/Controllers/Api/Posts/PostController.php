@@ -8,7 +8,9 @@ use App\Http\Resources\PostResource;
 use App\Models\NutritionistPost;
 use App\Services\Posts\PostService;
 use App\Support\ConditionCodes;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
@@ -72,14 +74,14 @@ class PostController extends Controller
 
     /**
      * Ready-made tip lines for the editor ("من النصائح الجاهزة"), from
-     * config/patient_tips.php. A tip shared by several conditions is listed once
-     * with all its codes; `condition_codes` is empty for the general ones.
+     * config/patient_tips.php (patient_tips_en.php for an English reader). A tip
+     * shared by several conditions is listed once with all its codes; `condition_codes` is empty for the general ones.
      */
-    public function templates(): JsonResponse
+    public function templates(Request $request): JsonResponse
     {
         $byText = [];
 
-        foreach ((array) config('patient_tips') as $key => $lines) {
+        foreach ((array) config(ReaderLanguage::of($request) === 'en' ? 'patient_tips_en' : 'patient_tips') as $key => $lines) {
             foreach ($lines as $line) {
                 $byText[$line] ??= [];
                 if ($key !== 'general' && isset(ConditionCodes::LABELS_AR[$key])) {

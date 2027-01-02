@@ -97,6 +97,12 @@ class TodayTest extends TestCase
         return array_column($this->today()->assertOk()->json('reminders'), 'type');
     }
 
+    /** The first reminder as a patient sees it in English. */
+    private function englishReminder(): ?string
+    {
+        return $this->today($this->clientToken + ['Accept-Language' => 'en'])->assertOk()->json('reminders.0.text');
+    }
+
     // ---- content ----------------------------------------------------------------------------------
 
     public function test_without_a_plan_the_meals_are_empty_and_the_rest_still_shows(): void
@@ -120,9 +126,9 @@ class TodayTest extends TestCase
         $response = $this->today()->assertOk();
 
         $this->assertSame([
-            ['name' => 'breakfast', 'name_ar' => 'الفطور', 'window' => 'الصبح'],
-            ['name' => 'lunch', 'name_ar' => 'الغداء', 'window' => 'الظهر'],
-            ['name' => 'dinner', 'name_ar' => 'العشاء', 'window' => 'المساء'],
+            ['name' => 'breakfast', 'name_ar' => 'الفطور', 'label' => 'الفطور', 'window' => 'الصبح'],
+            ['name' => 'lunch', 'name_ar' => 'الغداء', 'label' => 'الغداء', 'window' => 'الظهر'],
+            ['name' => 'dinner', 'name_ar' => 'العشاء', 'label' => 'العشاء', 'window' => 'المساء'],
         ], $response->json('meals'), 'in the plan\'s own order');
         $this->assertSame([['title' => 'مشي خفيف', 'duration_minutes' => 30, 'times_per_day' => 2]], $response->json('activities'));
 
@@ -212,7 +218,8 @@ class TodayTest extends TestCase
 
         $save($make('2026-10-26 12:30'));
         $reminders = $this->today()->json('reminders');
-        $this->assertSame([['type' => 'appointment', 'text_ar' => 'عندك موعد مع أخصائيتك اليوم الساعة 12:30.']], $reminders);
+        $this->assertSame([['type' => 'appointment', 'text_ar' => 'عندك موعد مع أخصائيتك اليوم الساعة 12:30.', 'text' => 'عندك موعد مع أخصائيتك اليوم الساعة 12:30.']], $reminders);
+        $this->assertSame('You have an appointment with your nutritionist today at 12:30.', $this->englishReminder());
     }
 
     public function test_unread_posts_are_counted_in_words(): void
@@ -221,8 +228,10 @@ class TodayTest extends TestCase
 
         $first = $post();
         $this->assertSame('عندك نصيحة جديدة من أخصائيتك.', $this->today()->json('reminders.0.text_ar'));
+        $this->assertSame('You have 1 new tip from your nutritionist.', $this->englishReminder());
 
         $post();
+        $this->assertSame('You have 2 new tips from your nutritionist.', $this->englishReminder());
         $this->assertSame('عندك نصيحتان جديدتان من أخصائيتك.', $this->today()->json('reminders.0.text_ar'));
 
         $post();

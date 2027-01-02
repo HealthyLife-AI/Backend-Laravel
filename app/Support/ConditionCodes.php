@@ -3,9 +3,9 @@
 namespace App\Support;
 
 /**
- * The structured medical conditions a nutritionist records, their Arabic
- * labels (one place, like AllergyGroups) and the mapping from the old free
- * text to a code.
+ * The structured medical conditions a nutritionist records, their labels
+ * (one place, like AllergyGroups) and the mapping from the old free text to
+ * a code.
  */
 class ConditionCodes
 {
@@ -22,6 +22,21 @@ class ConditionCodes
         'celiac' => 'الداء البطني (السيلياك)',
         'fluid_retention' => 'احتباس السوائل',
         'other' => 'أخرى',
+    ];
+
+    public const LABELS_EN = [
+        'diabetes_type1' => 'Type 1 diabetes',
+        'diabetes_type2' => 'Type 2 diabetes',
+        'gestational_diabetes' => 'Gestational diabetes',
+        'insulin_resistance' => 'Insulin resistance',
+        'prediabetes' => 'Prediabetes',
+        'hypertension' => 'Hypertension',
+        'kidney_disease' => 'Kidney disease',
+        'liver_disease' => 'Liver disease',
+        'cancer' => 'Cancer',
+        'celiac' => 'Coeliac disease',
+        'fluid_retention' => 'Fluid retention',
+        'other' => 'Other',
     ];
 
     public const CODES = [
@@ -56,9 +71,16 @@ class ConditionCodes
         // is the common case but it is not this code's call to make.
     ];
 
-    public static function label(string $code, ?string $otherText = null): string
+    /** @return array<string, string> */
+    public static function labels(string $lang = 'ar'): array
     {
-        return $code === 'other' ? (string) $otherText : self::LABELS_AR[$code];
+        return $lang === 'en' ? self::LABELS_EN : self::LABELS_AR;
+    }
+
+    /** Arabic unless told otherwise: the list mirrored into the health profile is always Arabic. */
+    public static function label(string $code, ?string $otherText = null, string $lang = 'ar'): string
+    {
+        return $code === 'other' ? (string) $otherText : self::labels($lang)[$code];
     }
 
     /** @return array{code: string, other_text: ?string} */

@@ -7,6 +7,7 @@ use App\Models\PatientCondition;
 use App\Models\Subscriber;
 use App\Services\HealthRecords\HealthRecordService;
 use App\Support\ConditionCodes;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -20,37 +21,41 @@ class ClientConditionsController extends Controller
 {
     public function __construct(private readonly HealthRecordService $records) {}
 
-    public function index(Subscriber $subscriber): JsonResponse
+    public function index(Subscriber $subscriber, Request $request): JsonResponse
     {
         $this->own($subscriber);
+        $lang = ReaderLanguage::of($request);
 
         return response()->json([
-            'data' => $subscriber->conditions()->get()->map(fn (PatientCondition $c) => self::present($c))->values(),
-            // The one list of codes and Arabic labels, so no client keeps its own copy.
-            'available' => collect(ConditionCodes::CODES)->map(fn (string $code) => ['code' => $code, 'label' => ConditionCodes::LABELS_AR[$code]])->values(),
+            'data' => $subscriber->conditions()->get()->map(fn (PatientCondition $c) => self::present($c, $lang))->values(),
+            // The one list of codes and labels, so no client keeps its own copy.
+            'available' => collect(ConditionCodes::CODES)->map(fn (string $code) => ['code' => $code, 'label' => ConditionCodes::labels($lang)[$code]])->values(),
         ]);
     }
 
     /**
      * Clinical batch 1, D2: the ready-made tips for this patient's conditions
-     * (plus the general one), from config/patient_tips.php. Suggestions only;
-     * the plan designer inserts the ones she clicks and she edits them.
+     * (plus the general one), from config/patient_tips.php (patient_tips_en.php
+     * for an English reader). Suggestions only; the plan designer inserts the
+     * ones she clicks and she edits them.
      */
-    public function tips(Subscriber $subscriber): JsonResponse
+    public function tips(Subscriber $subscriber, Request $request): JsonResponse
     {
         $this->own($subscriber);
+        $lang = ReaderLanguage::of($request);
+        $tipsFor = (array) config($lang === 'en' ? 'patient_tips_en' : 'patient_tips');
 
         $codes = $subscriber->conditions()->pluck('code')->unique()->values();
         $seen = [];
-        $conditions = $codes->map(function (string $code) use (&$seen) {
+        $conditions = $codes->map(function (string $code) use (&$seen, $tipsFor, $lang) {
             // Several diabetes codes share one list: show each line once.
-            $tips = array_values(array_diff((array) config("patient_tips.{$code}", []), $seen));
+            $tips = array_values(array_diff($tipsFor[$code] ?? [], $seen));
             $seen = array_merge($seen, $tips);
 
-            return ['code' => $code, 'label' => ConditionCodes::LABELS_AR[$code], 'tips' => $tips];
+            return ['code' => $code, 'label' => ConditionCodes::labels($lang)[$code], 'tips' => $tips];
         })->filter(fn (array $c) => $c['tips'] !== [])->values();
 
-        return response()->json(['general' => array_values((array) config('patient_tips.general', [])), 'conditions' => $conditions]);
+        return response()->json(['general' => array_values($tipsFor['general'] ?? []), 'conditions' => $conditions]);
     }
 
     public function store(Subscriber $subscriber, Request $request): JsonResponse
@@ -58,14 +63,14 @@ class ClientConditionsController extends Controller
         $this->own($subscriber);
         $condition = $this->records->addCondition($subscriber, $this->records->validated('condition', $request->all()), $request->user());
 
-        return response()->json(self::present($condition), 201);
+        return response()->json(self::present($condition, ReaderLanguage::of($request)), 201);
     }
 
     public function update(Subscriber $subscriber, string $condition, Request $request): JsonResponse
     {
         $item = $this->condition($subscriber, $condition);
 
-        return response()->json(self::present($this->records->updateCondition($item, $this->records->validated('condition', $request->all()))));
+        return response()->json(self::present($this->records->updateCondition($item, $this->records->validated('condition', $request->all())), ReaderLanguage::of($request)));
     }
 
     public function destroy(Subscriber $subscriber, string $condition): Response
@@ -76,9 +81,9 @@ class ClientConditionsController extends Controller
     }
 
     /** @return array<string, mixed> */
-    public static function present(PatientCondition $c): array
+    public static function present(PatientCondition $c, string $lang): array
     {
-        return ['id' => $c->id, 'code' => $c->code, 'label' => $c->label(), 'other_text' => $c->other_text, 'note' => $c->note];
+        return ['id' => $c->id, 'code' => $c->code, 'label' => $c->label($lang), 'other_text' => $c->other_text, 'note' => $c->note];
     }
 
     private function own(Subscriber $subscriber): void

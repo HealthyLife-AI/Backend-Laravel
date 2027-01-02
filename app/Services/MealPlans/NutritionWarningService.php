@@ -198,6 +198,7 @@ class NutritionWarningService
             'parent_item_id' => $item->parent_item_id,
             'food_id' => $food->id,
             'food_name_ar' => $food->name_ar,
+            'food_name_en' => $food->name_en,
         ];
 
         $warnings = [];
