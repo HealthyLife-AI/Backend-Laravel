@@ -118,6 +118,19 @@ class ConditionsTest extends TestCase
         $this->assertSame(['سكري من النوع الثاني'], $this->subscriber->healthProfile->fresh()->health_conditions);
     }
 
+    /** The dashboard shows the free text nobody has mapped yet. What is recorded is already ticked beside it. */
+    public function test_the_profile_tells_unmapped_free_text_from_the_copy_of_recorded_conditions(): void
+    {
+        $profile = "/api/v1/clients/{$this->subscriber->id}/health-profile";
+        $this->getJson($profile, $this->token())->assertOk()->assertJsonPath('unmapped_conditions', ['سكري من النوع الثاني']);
+
+        $this->postJson($this->url(), ['code' => 'hypertension'], $this->token())->assertCreated();
+
+        $this->getJson($profile, $this->token())
+            ->assertJsonPath('health_conditions', ['ارتفاع ضغط الدم'])
+            ->assertJsonPath('unmapped_conditions', []);
+    }
+
     public function test_ownership_and_the_client_role(): void
     {
         $condition = $this->postJson($this->url(), ['code' => 'cancer'], $this->token())->assertCreated();

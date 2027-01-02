@@ -1023,6 +1023,8 @@ not partially patched):
 - `gender`: `male` \| `female` (Mifflin-St Jeor needs the binary constant).
 - `activity_level`: `sedentary` \| `light` \| `moderate` \| `active` \| `very_active`.
 - `health_conditions` / `allergies` / `food_preferences`: arrays of plain strings.
+- `unmapped_conditions` (response, nutritionist only): the `health_conditions` written as free text before
+  conditions were ticked from a list. `[]` once one is ticked: `health_conditions` is then only their copy.
 - `medications`: array of `{ name, dose?, schedule? }` — only `name` is required per entry.
 
 **200/201** — the saved profile, with `daily_calorie_needs` freshly computed
