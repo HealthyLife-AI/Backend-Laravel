@@ -28,6 +28,10 @@ class ClientTimezoneController extends Controller
     {
         abort_unless($subscriber->belongsToCaller(), 404);
 
+        if ($request->has('timezone')) {
+            $request->merge(['timezone' => ClinicDay::nameOfToday($request->input('timezone'))]);
+        }
+
         $data = $request->validate([
             'timezone' => ['present', 'nullable', 'string', 'timezone:all'],
         ]);

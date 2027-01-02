@@ -10,6 +10,7 @@ use App\Models\SubscriberCheckinSetting;
 use App\Services\Checkins\CheckinQuestionnaire;
 use App\Services\Checkins\CheckinService;
 use App\Support\ClinicDay;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -67,12 +68,13 @@ class ClientCheckinController extends Controller
     }
 
     /** The last 20 check-ins, newest first, answers in the clinic's own words. */
-    public function history(Subscriber $subscriber): JsonResponse
+    public function history(Subscriber $subscriber, Request $request): JsonResponse
     {
         abort_unless($subscriber->belongsToCaller(), 404);
+        $lang = ReaderLanguage::of($request);
 
         return response()->json(
-            $subscriber->checkins()->limit(20)->get()->map(fn (PatientCheckin $c) => $this->presentCheckin($c))->values(),
+            $subscriber->checkins()->limit(20)->get()->map(fn (PatientCheckin $c) => $this->presentCheckin($c, $lang))->values(),
         );
     }
 
@@ -82,7 +84,7 @@ class ClientCheckinController extends Controller
 
         $model = PatientCheckin::query()->where('subscriber_id', $subscriber->id)->findOrFail($checkin);
 
-        return response()->json($this->presentCheckin($this->checkins->review($model, $request->user())));
+        return response()->json($this->presentCheckin($this->checkins->review($model, $request->user()), ReaderLanguage::of($request)));
     }
 
     /** @return array<string, mixed>|null */
@@ -95,7 +97,7 @@ class ClientCheckinController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function presentCheckin(PatientCheckin $c): array
+    private function presentCheckin(PatientCheckin $c, string $lang): array
     {
         return [
             'id' => $c->id,
@@ -105,7 +107,7 @@ class ClientCheckinController extends Controller
             'flagged' => $c->flagged,
             'reviewed_at' => $c->reviewed_at?->toIso8601String(),
             'answers' => $c->answers,
-            'answers_display' => $this->questionnaire->display($c->answers),
+            'answers_display' => $this->questionnaire->display($c->answers, $lang),
             'questionnaire_version' => $c->questionnaire_version,
         ];
     }

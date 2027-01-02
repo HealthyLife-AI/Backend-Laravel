@@ -26,7 +26,7 @@ class GoalProjection
      *
      * @return array<string, mixed>|null
      */
-    public function for(Subscriber $subscriber): ?array
+    public function for(Subscriber $subscriber, string $lang = 'ar'): ?array
     {
         $goal = $subscriber->patientGoal;
         $profile = $subscriber->healthProfile;
@@ -71,6 +71,7 @@ class GoalProjection
             'scenarios' => $scenarios,
             'current_level' => $this->closestLevel($levels, $adherencePercent),
             'observed_weekly_change_kg' => $this->observedWeeklyChange($subscriber),
+            'disclaimer' => (string) config("projection.disclaimer_{$lang}"),
             'disclaimer_ar' => (string) config('projection.disclaimer_ar'),
             // Nutritionist only: what it was computed from.
             'inputs' => [
@@ -90,13 +91,13 @@ class GoalProjection
      *
      * @return array<string, mixed>|null
      */
-    public function forPatient(Subscriber $subscriber): ?array
+    public function forPatient(Subscriber $subscriber, string $lang = 'ar'): ?array
     {
         if (! $subscriber->show_goal_projection) {
             return null;
         }
 
-        $projection = $this->for($subscriber);
+        $projection = $this->for($subscriber, $lang);
 
         if ($projection === null) {
             return null;

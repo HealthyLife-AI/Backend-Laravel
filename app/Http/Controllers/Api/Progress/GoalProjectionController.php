@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\RespondsWithNull;
 use App\Http\Controllers\Controller;
 use App\Models\Subscriber;
 use App\Services\Progress\GoalProjection;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -23,13 +24,13 @@ class GoalProjectionController extends Controller
     public function __construct(private readonly GoalProjection $projection) {}
 
     /** `{ visible_to_patient, projection }`; projection is null when there is nothing to project. */
-    public function show(Subscriber $subscriber): JsonResponse
+    public function show(Subscriber $subscriber, Request $request): JsonResponse
     {
         abort_unless($subscriber->belongsToCaller(), 404);
 
         return response()->json([
             'visible_to_patient' => (bool) $subscriber->show_goal_projection,
-            'projection' => $this->projection->for($subscriber),
+            'projection' => $this->projection->for($subscriber, ReaderLanguage::of($request)),
         ]);
     }
 
@@ -45,12 +46,12 @@ class GoalProjectionController extends Controller
     }
 
     /** The patient's own copy, or the JSON literal `null`. */
-    public function mine(): Response
+    public function mine(Request $request): Response
     {
         $subscriber = Auth::user()->subscriberProfile;
 
         abort_if($subscriber === null, 403, 'This account is not set up as a client.');
 
-        return $this->objectOrNull($this->projection->forPatient($subscriber));
+        return $this->objectOrNull($this->projection->forPatient($subscriber, ReaderLanguage::of($request)));
     }
 }

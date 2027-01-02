@@ -5,6 +5,7 @@ namespace App\Services\AiSummaries;
 use App\Exceptions\Ai\AiGenerationException;
 use App\Models\AiSummary;
 use App\Models\Subscriber;
+use App\Models\User;
 use App\Services\Adherence\AdherenceService;
 use App\Services\Ai\OpenAiCompatibleClient;
 use App\Support\ArabicCount;
@@ -41,6 +42,11 @@ use Illuminate\Support\Sleep;
  *   is not asked at all: the note says the data is insufficient.
  * - SummaryTextGuard refuses a note with a figure that was not given, praise,
  *   or a direction the figures contradict. One more try, then the template.
+ *
+ * The job has no request to take a language from, so the note is written in the
+ * one its nutritionist last used the dashboard in (`users.locale`, kept by
+ * JwtAuthenticate), Arabic when that is not known. It is stored as written: one
+ * who changes language reads the older weeks in the older language.
  *
  * Nothing here can mechanically verify the model didn't drift into advice.
  * Flagged as a real limitation, not silently treated as equivalent to S3-06's
@@ -89,14 +95,15 @@ class WeeklySummaryService
     {
         $weekEnd = $weekStart->addDays(6);
         $metrics = $this->collectMetrics($subscriber, $weekStart, $weekEnd);
+        $lang = User::query()->whereKey($subscriber->nutritionist_id)->value('locale') === 'en' ? 'en' : 'ar';
 
         $note = null;
         if ($metrics['sufficient_data'] && $this->llm->isConfigured()) {
-            $note = $this->tryGenerateWithLlm($metrics, $subscriber);
+            $note = $this->tryGenerateWithLlm($metrics, $subscriber, $lang);
         }
 
         $isFallback = $note === null;
-        $text = $this->coverageSentence($metrics).' '.($note ?? $this->templatedNote($metrics));
+        $text = $this->coverageSentence($metrics, $lang).' '.($note ?? $this->templatedNote($metrics, $lang));
 
         // `whereDate`, not `updateOrCreate(['week_start' => ...])`: a
         // plain equality match against a `date`-cast column is not
@@ -171,12 +178,12 @@ class WeeklySummaryService
      *
      * @param  array<string, mixed>  $metrics
      */
-    private function tryGenerateWithLlm(array $metrics, Subscriber $subscriber): ?string
+    private function tryGenerateWithLlm(array $metrics, Subscriber $subscriber, string $lang): ?string
     {
         // `required_days` and `sufficient_data` decide whether the model is asked; they are not part of the note.
         $facts = array_diff_key($metrics, ['required_days' => 0, 'sufficient_data' => 0]);
         $messages = [
-            ['role' => 'system', 'content' => $this->systemPrompt()],
+            ['role' => 'system', 'content' => $this->systemPrompt($lang)],
             ['role' => 'user', 'content' => (string) json_encode($facts, JSON_UNESCAPED_UNICODE)],
         ];
 
@@ -190,7 +197,7 @@ class WeeklySummaryService
             $length = mb_strlen($summary);
             $problem = $length < self::MIN_SUMMARY_LENGTH || $length > self::MAX_SUMMARY_LENGTH
                 ? 'its length is wrong or the "summary" key is missing'
-                : $this->guard->problem($summary, $metrics);
+                : $this->guard->problem($summary, $metrics, $lang);
 
             if ($problem === null) {
                 return $summary;
@@ -236,26 +243,21 @@ class WeeklySummaryService
     }
 
     /**
-     * Output is ALWAYS Arabic, regardless of who reads it.
-     *
-     * Not a locale-following decision: this runs from a scheduled job
-     * (`ai-summaries:generate-weekly`) with no request and therefore no
-     * locale to follow, and nothing in the schema records a per-user
-     * language preference. Arabic is the product's own language (an
-     * Arabic-market platform per the MVP spec), so the summary is written
-     * once, in Arabic, and stored that way — rather than being generated
-     * in whatever language the model happens to default to, which is what
-     * produced English notes on the Arabic dashboard before this.
+     * The language is named outright: left to itself, the model once wrote
+     * English notes for the Arabic dashboard.
      */
-    private function systemPrompt(): string
+    private function systemPrompt(string $lang): string
     {
-        return <<<'PROMPT'
+        [$write, $praise, $logged] = $lang === 'en'
+            ? ['WRITE IN ENGLISH: British English, professional and plain (e.g. 88%, 0.8 kg).', 'excellent, great, perfect, full, encouraging', 'of the logged foods']
+            : ["WRITE IN ARABIC: Modern Standard Arabic, professional and plain. Use\nWestern digits (e.g. 88%, 0.8 كجم).", 'ممتاز، رائع، مثالي، كامل، مشجع', 'من الأصناف المسجّلة'];
+
+        return <<<PROMPT
         You write a SHORT weekly note for a nutritionist about one of their
         patients. The nutritionist makes clinical decisions from it, so it
         must be exact and neutral. Never address the patient.
 
-        WRITE IN ARABIC: Modern Standard Arabic, professional and plain. Use
-        Western digits (e.g. 88%, 0.8 كجم).
+        {$write}
 
         The user message holds this week's figures:
         - logged_days of days_in_week: days with at least one logged food.
@@ -276,8 +278,8 @@ class WeeklySummaryService
         1. Use only these figures, exactly as given. Never calculate, round,
            estimate or add a figure, and never write a number as a word.
         2. No praise, encouragement, flattery or exaggeration. Do not write
-           words such as ممتاز، رائع، مثالي، كامل، مشجع.
-        3. Say "من الأصناف المسجّلة" whenever you give the percentage. If
+           words such as {$praise}.
+        3. Say "{$logged}" whenever you give the percentage. If
            days_without_log is above 0, say the percentage does not cover the
            days without a log.
         4. Do not guess causes, intentions or feelings. No medical or dietary
@@ -304,56 +306,49 @@ class WeeklySummaryService
      *
      * @param  array<string, mixed>  $metrics
      */
-    private function coverageSentence(array $metrics): string
+    private function coverageSentence(array $metrics, string $lang): string
     {
-        if ($metrics['logged_items'] === 0) {
-            return 'لم تُسجَّل أي وجبات هذا الأسبوع.';
-        }
+        $days = $metrics['days_in_week'];
 
-        return "سُجّلت وجبات في {$metrics['logged_days']} من ".ArabicCount::days($metrics['days_in_week']).' هذا الأسبوع.';
+        return $metrics['logged_items'] === 0
+            ? trans('weekly_summary.none_logged', [], $lang)
+            : trans('weekly_summary.logged', ['logged' => $metrics['logged_days'], 'days' => $lang === 'en' ? "{$days} days" : ArabicCount::days($days)], $lang);
     }
 
     /**
      * S5-05: deterministic, built directly from the same metrics the LLM
      * would have received — never fails, never calls out.
      *
-     * Arabic for the same reason the prompt is (see `systemPrompt()`):
-     * the fallback stands in for the LLM's output, so it has to read as
-     * the same note in the same language. An English fallback appearing
-     * whenever the provider is unreachable would make the language of a
-     * client's summary depend on whether Groq happened to answer.
-     *
      * @param  array<string, mixed>  $metrics
      */
-    private function templatedNote(array $metrics): string
+    private function templatedNote(array $metrics, string $lang): string
     {
+        $say = fn (string $sentence, array $values = [], float $count = 1): string => trans_choice("weekly_summary.{$sentence}", $count, $values, $lang);
         $sentences = [];
 
         if (! $metrics['sufficient_data']) {
-            $sentences[] = 'لا توجد بيانات كافية للحكم على الالتزام بالخطة.';
+            $sentences[] = $say('too_little');
         } else {
-            $sentences[] = "{$metrics['on_plan_percent']}% من الأصناف المسجّلة كانت ضمن الخطة ({$metrics['on_plan_items']} من {$metrics['logged_items']}).";
+            $sentences[] = $say('share', ['percent' => $metrics['on_plan_percent'], 'on' => $metrics['on_plan_items'], 'total' => $metrics['logged_items']]);
             if ($metrics['days_without_log'] > 0) {
-                $sentences[] = 'لا تشمل هذه النسبة الأيام التي لم يُسجَّل فيها شيء.';
+                $sentences[] = $say('share_of_logged_days');
             }
 
             $points = abs((float) $metrics['change_pp']);
             $sentences[] = match (true) {
-                $metrics['change_pp'] === null => 'لا توجد بيانات كافية من الأسبوع السابق للمقارنة.',
-                $metrics['change_pp'] < 0 => "يمثّل ذلك تراجعًا بمقدار {$points} نقطة عن الأسبوع السابق ({$metrics['previous_on_plan_percent']}%).",
-                $metrics['change_pp'] > 0 => "يمثّل ذلك ارتفاعًا بمقدار {$points} نقطة عن الأسبوع السابق ({$metrics['previous_on_plan_percent']}%).",
-                default => 'وهي النسبة نفسها في الأسبوع السابق.',
+                $metrics['change_pp'] === null => $say('nothing_before'),
+                $points === 0.0 => $say('same'),
+                default => $say($metrics['change_pp'] < 0 ? 'lower' : 'higher', ['points' => $points, 'previous' => $metrics['previous_on_plan_percent']], $points),
             };
         }
 
         if ($metrics['status'] === AdherenceService::STATUS_STOPPED && $metrics['logged_items'] > 0) {
-            $sentences[] = 'لم يُسجَّل شيء منذ عدة أيام حتى وقت إعداد هذا الملخص.';
+            $sentences[] = $say('stopped');
         }
 
         if ($metrics['weight_change_kg'] !== null) {
-            $sentences[] = (float) $metrics['weight_change_kg'] === 0.0
-                ? 'لم يتغيّر الوزن بين أول قياس وآخر قياس هذا الأسبوع.'
-                : sprintf('%s الوزن %.1f كجم بين أول قياس وآخر قياس هذا الأسبوع.', $metrics['weight_change_kg'] < 0 ? 'انخفض' : 'ارتفع', abs($metrics['weight_change_kg']));
+            $change = (float) $metrics['weight_change_kg'];
+            $sentences[] = $change === 0.0 ? $say('weight_same') : $say($change < 0 ? 'weight_down' : 'weight_up', ['kg' => sprintf('%.1f', abs($change))]);
         }
 
         return implode(' ', $sentences);

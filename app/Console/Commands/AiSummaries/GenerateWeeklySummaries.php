@@ -26,7 +26,8 @@ use Illuminate\Support\Sleep;
  * summaries written before the prompt was pinned to Arabic are stored in
  * English, and the frontend can't translate free prose. It re-runs the
  * same generator for exactly those rows' weeks (idempotent per week, so
- * each row is replaced, not duplicated). Makes one LLM call per row.
+ * each row is replaced, not duplicated), except for a nutritionist who reads
+ * English. Makes one LLM call per row.
  *
  * Audit X-07: this is the platform's heaviest draw on the shared Groq budget
  * (one call per patient, paced), so it never runs twice at once and never pays
@@ -124,8 +125,8 @@ class GenerateWeeklySummaries extends Command
         $rewritten = 0;
         $failures = 0;
 
-        AiSummary::with('subscriber')->lazy()->each(function (AiSummary $summary) use ($summaries, &$rewritten, &$failures): void {
-            if (preg_match('/\p{Arabic}/u', $summary->summary_text) === 1 || $summary->subscriber === null) {
+        AiSummary::with('subscriber.nutritionist')->lazy()->each(function (AiSummary $summary) use ($summaries, &$rewritten, &$failures): void {
+            if (preg_match('/\p{Arabic}/u', $summary->summary_text) === 1 || $summary->subscriber === null || $summary->subscriber->nutritionist?->locale === 'en') {
                 return;
             }
 

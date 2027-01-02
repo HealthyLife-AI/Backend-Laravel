@@ -31,6 +31,8 @@ class RegisterNutritionistRequest extends FormRequest
             'locale' => ['sometimes', 'in:ar,en'],
             // FE-01: the terms version (the terms page's date) shown when they signed up.
             'terms_version' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            // `timezone`, the browser's, for the clinic: no rule on purpose. One we
+            // cannot use is left out (ClinicDay::ofPlace), never a reason to refuse a sign-up.
         ];
     }
 }

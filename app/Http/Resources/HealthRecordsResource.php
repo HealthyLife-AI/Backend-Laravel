@@ -6,6 +6,7 @@ use App\Models\PatientAllergy;
 use App\Models\PatientMedication;
 use App\Models\ProfileProposal;
 use App\Models\Subscriber;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -33,7 +34,7 @@ class HealthRecordsResource extends JsonResource
                 'details' => $goal->details,
             ],
             'medications' => $this->medications->whereNull('archived_at')->map(fn (PatientMedication $m) => self::medication($m))->values(),
-            'allergies' => $this->allergyItems->map(fn (PatientAllergy $a) => self::allergy($a))->values(),
+            'allergies' => $this->allergyItems->map(fn (PatientAllergy $a) => self::allergy($a, ReaderLanguage::of($request)))->values(),
             'proposals' => $this->proposals()->orderByDesc('id')
                 ->when(! $request->user()?->hasRole('client'), fn ($q) => $q->where('status', 'pending'))
                 ->when($request->user()?->hasRole('client'), fn ($q) => $q->where('created_at', '>=', now()->subDays(60)))
@@ -52,9 +53,9 @@ class HealthRecordsResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
-    public static function allergy(PatientAllergy $a): array
+    public static function allergy(PatientAllergy $a, string $lang): array
     {
-        return ['id' => $a->id, 'group' => $a->group, 'other_text' => $a->other_text, 'label' => $a->label(), 'class' => $a->class, 'note' => $a->note];
+        return ['id' => $a->id, 'group' => $a->group, 'other_text' => $a->other_text, 'label' => $a->label($lang), 'class' => $a->class, 'note' => $a->note];
     }
 
     /** @return array<string, mixed> */

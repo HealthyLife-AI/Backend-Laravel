@@ -64,6 +64,23 @@ class JwtAuthenticate implements AuthenticatesRequests
         Auth::setUser($user);
         $request->attributes->set('jwt_payload', $payload);
 
+        if (($payload->role ?? null) === 'nutritionist') {
+            $this->rememberLanguage($request, $user);
+        }
+
         return $next($request);
+    }
+
+    /**
+     * Keeps the language a nutritionist uses the dashboard in, for what a job writes them later (the weekly summary).
+     * Only the website's own "ar" or "en": a longer header is a browser's, and says what the computer speaks.
+     */
+    private function rememberLanguage(Request $request, User $user): void
+    {
+        $language = $request->header('Accept-Language');
+
+        if (in_array($language, ['ar', 'en'], true) && $language !== $user->locale) {
+            User::withoutTimestamps(fn () => $user->forceFill(['locale' => $language])->saveQuietly());
+        }
     }
 }

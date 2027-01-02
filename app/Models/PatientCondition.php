@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['subscriber_id', 'code', 'other_text', 'note', 'created_by'])]
 class PatientCondition extends Model
 {
-    public function label(): string
+    public function label(string $lang = 'ar'): string
     {
-        return ConditionCodes::label($this->code, $this->other_text);
+        return ConditionCodes::label($this->code, $this->other_text, $lang);
     }
 }

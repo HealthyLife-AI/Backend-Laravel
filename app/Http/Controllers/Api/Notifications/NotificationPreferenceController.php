@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Notifications;
 use App\Exceptions\ApiCodeException;
 use App\Http\Controllers\Controller;
 use App\Models\NotificationPreference;
+use App\Support\ClinicDay;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -39,6 +40,10 @@ class NotificationPreferenceController extends Controller
             'quiet_end' => ['sometimes', ...$time],
             'timezone' => ['sometimes', 'nullable', 'string', 'max:64'],
         ]);
+
+        if (isset($data['timezone'])) {
+            $data['timezone'] = ClinicDay::nameOfToday($data['timezone']);
+        }
 
         if (filled($data['timezone'] ?? null) && ! in_array($data['timezone'], timezone_identifiers_list(), true)) {
             throw new ApiCodeException(

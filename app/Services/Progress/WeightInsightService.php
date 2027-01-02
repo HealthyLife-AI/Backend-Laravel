@@ -16,7 +16,9 @@ use App\Support\ClinicDay;
 use App\Support\Digits;
 use App\Support\RegionalCountry;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Phase 3, C: why did the weight move between the two latest readings?
@@ -35,6 +37,9 @@ use Illuminate\Support\Facades\Log;
  * Cached per reading pair (`weight_insights`, unique per subscriber and end
  * date): a new reading is a new pair, a corrected reading changes the change
  * and so regenerates. The nutritionist can also ask for a fresh wording.
+ *
+ * In Arabic, and for a reader of the English website in English: each language
+ * is worded the first time someone reads in it, from the same facts.
  */
 class WeightInsightService
 {
@@ -108,10 +113,11 @@ class WeightInsightService
     }
 
     /**
-     * The cached insight for the latest reading pair; written (once) when there
-     * is none yet, or when the pair or its change differs from what was cached.
+     * The cached insight for the latest reading pair; written (once per language)
+     * when there is none yet, or when the pair or its change differs from what was
+     * cached.
      */
-    public function ensure(Subscriber $subscriber): ?WeightInsight
+    public function ensure(Subscriber $subscriber, string $lang = 'ar'): ?WeightInsight
     {
         $computed = $this->facts($subscriber);
 
@@ -119,45 +125,49 @@ class WeightInsightService
             return null;
         }
 
-        $cached = WeightInsight::query()->where('subscriber_id', $subscriber->id)->whereDate('to_date', $computed['to_date'])->first();
+        $cached = $this->cached($subscriber, $computed['to_date']);
 
-        if ($cached !== null
+        $current = $cached !== null
             && (int) $cached->text_version === (int) config('weight_insight.text_version')
             && ($cached->facts['gender'] ?? null) === $computed['facts']['gender']
             && $cached->from_date->toDateString() === $computed['from_date']
-            && (float) ($cached->facts['change_kg'] ?? NAN) === (float) $computed['facts']['change_kg']) {
-            return $cached;
+            && (float) ($cached->facts['change_kg'] ?? NAN) === (float) $computed['facts']['change_kg'];
+
+        if (! $current) {
+            return $this->store($subscriber, $computed, $lang);
         }
 
-        return $this->store($subscriber, $computed);
+        // The second language words the facts the first one did, so the two say the same thing.
+        return $cached->isWrittenIn($lang) ? $cached : $this->store($subscriber, ['facts' => $cached->facts] + $computed, $lang, keepOther: true);
     }
 
-    /** A fresh wording for the same pair (the nutritionist asked for it). */
-    public function regenerate(Subscriber $subscriber): ?WeightInsight
+    /** A fresh wording for the same pair (the nutritionist asked for it); the other language gets its own when it is next read. */
+    public function regenerate(Subscriber $subscriber, string $lang = 'ar'): ?WeightInsight
     {
         $computed = $this->facts($subscriber);
 
-        return $computed === null ? null : $this->store($subscriber, $computed);
+        return $computed === null ? null : $this->store($subscriber, $computed, $lang);
     }
 
     /**
      * What the patient gets: null while hidden or without a pair, and never
      * more than the change itself next to the text.
      *
-     * @return array{from_date: string, to_date: string, change_kg: float, text_ar: string}|null
+     * @return array{from_date: string, to_date: string, change_kg: float, text: string, text_ar: string}|null
      */
-    public function forPatient(Subscriber $subscriber): ?array
+    public function forPatient(Subscriber $subscriber, string $lang = 'ar'): ?array
     {
         if (! $subscriber->show_weight_insight) {
             return null;
         }
 
-        $insight = $this->ensure($subscriber);
+        $insight = $this->ensure($subscriber, $lang);
 
         return $insight === null ? null : [
             'from_date' => $insight->from_date->toDateString(),
             'to_date' => $insight->to_date->toDateString(),
             'change_kg' => (float) $insight->facts['change_kg'],
+            'text' => $insight->text($lang),
             'text_ar' => $insight->text_ar,
         ];
     }
@@ -168,35 +178,51 @@ class WeightInsightService
      *
      * @return array<string, mixed>
      */
-    public function present(WeightInsight $insight): array
+    public function present(WeightInsight $insight, string $lang = 'ar'): array
     {
         return [
             'from_date' => $insight->from_date->toDateString(),
             'to_date' => $insight->to_date->toDateString(),
             'change_kg' => (float) $insight->facts['change_kg'],
+            'text' => $insight->text($lang),
             'text_ar' => $insight->text_ar,
-            'is_fallback' => $insight->is_fallback,
+            'is_fallback' => $insight->reason($lang) !== null,
             // Nutritionist only: why the fixed text was used (null when the model's was).
-            'fallback_reason' => $insight->fallback_reason,
+            'fallback_reason' => $insight->reason($lang),
             'generated_at' => $insight->generated_at->toIso8601String(),
             'facts' => $insight->facts,
         ];
     }
 
     /** @param  array{from_date: string, to_date: string, facts: array<string, mixed>}  $computed */
-    private function store(Subscriber $subscriber, array $computed): WeightInsight
+    private function store(Subscriber $subscriber, array $computed, string $lang, bool $keepOther = false): WeightInsight
     {
-        [$text, $reason] = $this->words($computed['facts'], $subscriber);
+        [$text, $reason] = $this->words($computed['facts'], $subscriber, $lang);
 
-        // whereDate: a date column may carry a time part on some drivers (SQLite), and the unique key must still find its row.
-        $insight = WeightInsight::query()->where('subscriber_id', $subscriber->id)->whereDate('to_date', $computed['to_date'])->first()
+        $insight = $this->cached($subscriber, $computed['to_date'])
             ?? new WeightInsight(['subscriber_id' => $subscriber->id, 'to_date' => $computed['to_date']]);
 
+        if (! $keepOther) {
+            $insight->fill([
+                'text_ar' => $this->fallbackText($computed['facts']), 'is_fallback' => true, 'fallback_reason' => WeightInsight::NOT_REQUESTED,
+                'text_en' => null, 'fallback_reason_en' => null,
+            ]);
+        }
+
         $insight->fill([
-            'from_date' => $computed['from_date'], 'facts' => $computed['facts'], 'text_ar' => $text, 'is_fallback' => $reason !== null, 'fallback_reason' => $reason, 'text_version' => (int) config('weight_insight.text_version'), 'generated_at' => now(),
-        ])->save();
+            'from_date' => $computed['from_date'], 'facts' => $computed['facts'], 'text_version' => (int) config('weight_insight.text_version'), 'generated_at' => now(),
+        ] + ($lang === 'en'
+            ? ['text_en' => $text, 'fallback_reason_en' => $reason]
+            : ['text_ar' => $text, 'is_fallback' => $reason !== null, 'fallback_reason' => $reason]
+        ))->save();
 
         return $insight;
+    }
+
+    private function cached(Subscriber $subscriber, string $toDate): ?WeightInsight
+    {
+        // whereDate: a date column may carry a time part on some drivers (SQLite), and the unique key must still find its row.
+        return WeightInsight::query()->where('subscriber_id', $subscriber->id)->whereDate('to_date', $toDate)->first();
     }
 
     /**
@@ -205,27 +231,28 @@ class WeightInsightService
      * @param  array<string, mixed>  $facts
      * @return array{0: string, 1: string|null} text, fallback_reason
      */
-    public function words(array $facts, ?Subscriber $subscriber = null): array
+    public function words(array $facts, ?Subscriber $subscriber = null, string $lang = 'ar'): array
     {
         if (! $this->llm->isConfigured()) {
-            return $this->fallback($facts, 'not_configured');
+            return $this->fallback($facts, 'not_configured', $lang);
         }
 
         try {
             $reply = $this->llm->chatJson([
-                ['role' => 'system', 'content' => $this->systemPrompt((string) ($facts['dialect'] ?? 'ps'))],
-                ['role' => 'user', 'content' => json_encode($facts, JSON_UNESCAPED_UNICODE)],
+                ['role' => 'system', 'content' => $lang === 'en' ? $this->englishPrompt() : $this->systemPrompt((string) ($facts['dialect'] ?? 'ps'))],
+                // English has no grammatical gender and no dialect to choose, so neither is sent.
+                ['role' => 'user', 'content' => json_encode($lang === 'en' ? Arr::except($facts, ['gender', 'dialect']) : $facts, JSON_UNESCAPED_UNICODE)],
             ], ['max_completion_tokens' => 600], ['feature' => 'weight_insight', 'nutritionist_id' => $subscriber?->nutritionist_id, 'subscriber_id' => $subscriber?->id]);
         } catch (AiGenerationException $e) {
             // The message, never the facts.
             Log::warning('Weight insight: provider failed.', ['reason' => $e->getMessage()]);
 
-            return $this->fallback($facts, 'provider_failed');
+            return $this->fallback($facts, 'provider_failed', $lang);
         }
 
-        [$text, $reason] = $this->evaluate((string) ($reply['text'] ?? ''), $facts);
+        [$text, $reason] = $this->evaluate((string) ($reply['text'] ?? ''), $facts, $lang);
 
-        return $text === null ? $this->fallback($facts, $reason) : [$text, null];
+        return $text === null ? $this->fallback($facts, $reason, $lang) : [$text, null];
     }
 
     /**
@@ -233,19 +260,20 @@ class WeightInsightService
      *
      * @param  array<string, mixed>  $facts
      */
-    public function accepted(string $text, array $facts): ?string
+    public function accepted(string $text, array $facts, string $lang = 'ar'): ?string
     {
-        return $this->evaluate($text, $facts)[0];
+        return $this->evaluate($text, $facts, $lang)[0];
     }
 
     /**
-     * Judges a reply: empty, too long, a number that is not in the facts, or a
-     * blocklisted whole word. Returns the text to show, or null and the reason.
+     * Judges a reply: empty, in Arabic for a reader in English, too long, a number
+     * that is not in the facts, or a blocklisted whole word. Returns the text to
+     * show, or null and the reason.
      *
      * @param  array<string, mixed>  $facts
      * @return array{0: string|null, 1: string|null} text, reason
      */
-    public function evaluate(string $text, array $facts): array
+    public function evaluate(string $text, array $facts, string $lang = 'ar'): array
     {
         $text = trim($text);
 
@@ -253,8 +281,16 @@ class WeightInsightService
             return [null, 'empty'];
         }
 
+        if ($lang === 'en' && preg_match('/\p{Arabic}/u', $text) === 1) {
+            return [null, 'rejected_language'];
+        }
+
         $msa = ($facts['dialect'] ?? 'ps') === 'msa';
-        $closing = (string) config($msa ? 'weight_insight.closing_msa' : 'weight_insight.closing_ar');
+        $closing = (string) config(match (true) {
+            $lang === 'en' => 'weight_insight.closing_en',
+            $msa => 'weight_insight.closing_msa',
+            default => 'weight_insight.closing_ar',
+        });
         if (! str_ends_with($text, $closing)) {
             $text = rtrim($text).' '.$closing;
         }
@@ -267,12 +303,12 @@ class WeightInsightService
             return [null, 'rejected_digit'];
         }
 
-        $dialect = $this->dialectWord($text, $msa);
+        $dialect = $lang === 'en' ? null : $this->dialectWord($text, $msa);
         if ($dialect !== null) {
             return [null, "rejected_dialect:{$dialect}"];
         }
 
-        $word = $this->blockedWord($text);
+        $word = $lang === 'en' ? $this->blockedEnglishWord($text) : $this->blockedWord($text);
         if ($word !== null) {
             return [null, "rejected_blocklist:{$word}"];
         }
@@ -304,6 +340,18 @@ class WeightInsightService
             $pattern = '/(?<![\p{L}\p{N}])(?:[وف])?(?:لل|[بلك]?(?:ال)?)'.$needle.'(?:كم|كن|ها|هم|هن|نا|ك|ه|ي)?(?![\p{L}\p{N}])/u';
 
             if (preg_match($pattern, $haystack) === 1) {
+                return $word;
+            }
+        }
+
+        return null;
+    }
+
+    /** The same for a text in English: a whole word or its plural, in any case ("sugar", not "sugary"). */
+    private function blockedEnglishWord(string $text): ?string
+    {
+        foreach ((array) config('weight_insight.blocklist_en') as $word) {
+            if (preg_match('/(?<![\p{L}\p{N}])'.preg_quote($word, '/').'(?:s|es)?(?![\p{L}\p{N}])/iu', $text) === 1) {
                 return $word;
             }
         }
@@ -356,20 +404,24 @@ class WeightInsightService
      * @param  array<string, mixed>  $facts
      * @return array{0: string, 1: string} text, reason
      */
-    private function fallback(array $facts, ?string $reason): array
+    private function fallback(array $facts, ?string $reason, string $lang): array
     {
         $reason ??= 'rejected';
         Log::info('Weight insight: fixed text used.', ['reason' => $reason]);
 
-        return [$this->fallbackText($facts), $reason];
+        return [$this->fallbackText($facts, $lang), $reason];
     }
 
     /** @param  array<string, mixed>  $facts */
-    public function fallbackText(array $facts): string
+    public function fallbackText(array $facts, string $lang = 'ar'): string
     {
         $change = (float) $facts['change_kg'];
         $msa = ($facts['dialect'] ?? 'ps') === 'msa';
-        $phrases = (array) config($msa ? 'weight_insight.change_phrase_msa' : 'weight_insight.change_phrase');
+        $phrases = (array) config(match (true) {
+            $lang === 'en' => 'weight_insight.change_phrase_en',
+            $msa => 'weight_insight.change_phrase_msa',
+            default => 'weight_insight.change_phrase',
+        });
 
         $phrase = $change == 0.0
             ? $phrases['flat']
@@ -380,6 +432,12 @@ class WeightInsightService
             (bool) $facts['consistent_with_plan'] => 'consistent',
             default => 'neutral',
         };
+
+        if ($lang === 'en') {
+            $days = (int) $facts['days'];
+
+            return strtr((string) config("weight_insight.fallback_en.{$key}"), [':change' => $phrase, ':days' => $days.' '.Str::plural('day', $days)]);
+        }
 
         $gender = in_array($facts['gender'] ?? null, ['male', 'female'], true) ? $facts['gender'] : 'unknown';
 
@@ -460,6 +518,33 @@ class WeightInsightService
             '(use "خلّينا نكمّل")' => '(use "لنواصل")',
             '"حوالي X كغ"' => '"نحو X كغ"',
         ]);
+    }
+
+    private function englishPrompt(): string
+    {
+        return <<<'PROMPT'
+            You write a short note in British English for a patient of a nutritionist, explaining why their weight changed.
+
+            You are given computed facts as JSON. Use ONLY these facts. Do not compute, estimate or add anything.
+            Fields: change_kg (negative = lost weight), days (the period), adherence_percent (share of logged meals that were on the plan),
+            logged_days, off_plan_meals, high_sodium_logs, checkins (what the patient reported: appetite, sleep, main barriers; may be null),
+            likely_water_fluctuation, consistent_with_plan, short_sleep (true when the patient slept little on several nights; you may say sleep has been short, in words only: never hours or a number of nights).
+
+            Reply as JSON: {"text": "..."}
+
+            The text must be:
+            - plain, warm British English, addressed to the patient ("your weight", "your meals"), in words that fit anyone: you do not know their gender;
+            - 2 to 3 short sentences;
+            - based only on the facts; when likely_water_fluctuation is true, say that part of the change is normal water and salt fluctuation;
+            - at most 350 characters, ending with exactly: Your nutritionist is following this with you.
+
+            Numbers: the ONLY numbers allowed are change_kg, written as "about X kg" with one decimal and no minus sign, and days ("over X days").
+            Describe everything else in words, never with a number: adherence ("you kept close to your plan", "you kept fairly close to your plan",
+            "it was hard to keep to the plan"), off-plan meals ("some meals outside the plan"), high-sodium logs ("salty foods"), logged days, and the check-in answers.
+
+            Never give medical advice, never name a disease, medicine or diagnosis, never mention calories,
+            never blame the patient, never promise a result.
+            PROMPT;
     }
 
     /**

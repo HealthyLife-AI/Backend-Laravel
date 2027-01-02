@@ -170,6 +170,7 @@ class AllergenConflictService
                         'parent_item_id' => $item->parent_item_id,
                         'food_id' => $food->id,
                         'food_name_ar' => $food->name_ar ?? $food->name_en,
+                        'food_name_en' => $food->name_en,
                         'groups' => $match['groups'],
                         'match' => $match['match'],
                         'severity' => $match['severity'],
@@ -177,7 +178,7 @@ class AllergenConflictService
                 }
 
                 if ($food->allergens === null) {
-                    $unverified[] = ['item_id' => $item->id, 'food_id' => $food->id, 'food_name_ar' => $food->name_ar ?? $food->name_en];
+                    $unverified[] = ['item_id' => $item->id, 'food_id' => $food->id, 'food_name_ar' => $food->name_ar ?? $food->name_en, 'food_name_en' => $food->name_en];
                 }
             }
         }

@@ -4,8 +4,8 @@ namespace App\Support;
 
 /**
  * The nine allergen groups a patient's allergy and a food's tags share,
- * their Arabic labels, and the mapping from free text (the old JSON list,
- * a legacy client) to a group.
+ * their labels, and the mapping from free text (the old JSON list, a legacy
+ * client) to a group.
  */
 class AllergyGroups
 {
@@ -19,6 +19,18 @@ class AllergyGroups
         'fish' => 'السمك',
         'shellfish' => 'القشريات والمأكولات البحرية',
         'soy' => 'الصويا',
+    ];
+
+    public const LABELS_EN = [
+        'tree_nuts' => 'Tree nuts',
+        'peanuts' => 'Peanuts',
+        'milk_lactose' => 'Milk & dairy (lactose)',
+        'egg' => 'Egg',
+        'wheat_gluten' => 'Wheat & gluten',
+        'sesame' => 'Sesame',
+        'fish' => 'Fish',
+        'shellfish' => 'Shellfish & seafood',
+        'soy' => 'Soy',
     ];
 
     /** Keywords (lower-case, Arabic normalized) per group, matched as substrings. */
@@ -49,8 +61,9 @@ class AllergyGroups
         return 'other';
     }
 
-    public static function label(string $group, ?string $otherText = null): string
+    /** Arabic unless told otherwise: the list mirrored into the health profile is always Arabic. */
+    public static function label(string $group, ?string $otherText = null, string $lang = 'ar'): string
     {
-        return $group === 'other' ? (string) $otherText : self::LABELS_AR[$group];
+        return $group === 'other' ? (string) $otherText : ($lang === 'en' ? self::LABELS_EN : self::LABELS_AR)[$group];
     }
 }

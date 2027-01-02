@@ -7,7 +7,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Phase 2, A2: the questionnaire defined in config/checkin.php. The only
  * place that reads it: the patient's question list, the server-side check of
- * a submission, the flag rules, and the Arabic text of an answer for the
+ * a submission, the flag rules, and the text of an answer for the
  * nutritionist's history.
  */
 class CheckinQuestionnaire
@@ -29,13 +29,13 @@ class CheckinQuestionnaire
      *
      * @return list<array<string, mixed>>
      */
-    public function forPatient(): array
+    public function forPatient(string $lang = 'ar'): array
     {
         return array_map(fn (array $q) => [
             'key' => $q['key'],
             'type' => $q['type'],
-            'label' => $q['label'],
-            'options' => $q['options'] ?? [],
+            'label' => $this->label($q, $lang),
+            'options' => array_map(fn (array $o) => ['value' => $o['value'], 'label' => $this->label($o, $lang)], $q['options'] ?? []),
             'max' => $q['max'] ?? null,
             'required' => (bool) ($q['required'] ?? false),
         ], $this->questions());
@@ -115,7 +115,7 @@ class CheckinQuestionnaire
      * @param  array<string, mixed>|null  $answers
      * @return list<array{key: string, label: string, value: string, flagged: bool}>
      */
-    public function display(?array $answers): array
+    public function display(?array $answers, string $lang = 'ar'): array
     {
         $rules = (array) config('checkin.flag_rules');
         $lines = [];
@@ -126,17 +126,23 @@ class CheckinQuestionnaire
             }
 
             $given = (array) $answers[$q['key']];
-            $labels = array_column($q['options'] ?? [], 'label', 'value');
+            $labels = array_column($q['options'] ?? [], $lang === 'en' ? 'label_en' : 'label', 'value');
 
             $lines[] = [
                 'key' => $q['key'],
-                'label' => $q['label'],
-                'value' => $q['type'] === 'text' ? (string) $answers[$q['key']] : implode('، ', array_map(fn ($v) => $labels[$v] ?? (string) $v, $given)),
+                'label' => $this->label($q, $lang),
+                'value' => $q['type'] === 'text' ? (string) $answers[$q['key']] : implode($lang === 'en' ? ' · ' : '، ', array_map(fn ($v) => $labels[$v] ?? (string) $v, $given)),
                 'flagged' => array_intersect($given, $rules[$q['key']] ?? []) !== [],
             ];
         }
 
         return $lines;
+    }
+
+    /** @param  array<string, mixed>  $item  a question or one of its options */
+    private function label(array $item, string $lang): string
+    {
+        return $item[$lang === 'en' ? 'label_en' : 'label'];
     }
 
     /** @param  array<string, mixed>  $q */

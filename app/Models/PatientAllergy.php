@@ -14,8 +14,8 @@ class PatientAllergy extends Model
 
     public const CLASSES = ['confirmed_allergy', 'intolerance', 'avoid'];
 
-    public function label(): string
+    public function label(string $lang = 'ar'): string
     {
-        return AllergyGroups::label($this->group, $this->other_text);
+        return AllergyGroups::label($this->group, $this->other_text, $lang);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Nutritionists;
 
 use App\Models\NutritionistProfile;
+use App\Support\ClinicDay;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,6 +20,13 @@ class UpdateNutritionistProfileRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('timezone')) {
+            $this->merge(['timezone' => ClinicDay::nameOfToday($this->input('timezone'))]);
+        }
     }
 
     /**

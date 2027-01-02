@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Scopes\FoodVisibilityScope;
+use App\Services\Foods\EnglishFoodSearch;
 use App\Support\ArabicText;
 use App\Support\FoodTagger;
 use App\Support\Kitchen;
@@ -295,6 +296,10 @@ class Food extends Model
      * sides, so "ارز" finds "أرز" and "بيضه" finds "بيضة"; a word that
      * ends in ه or ا also matches the other ending, because the same word
      * is written both ways ("تونة" / "تونا").
+     *
+     * English also by its words in any order, singular or plural, British or
+     * the library's own (EnglishFoodSearch): a food whose name opens with one
+     * of several words is the food itself, and comes before the rest.
      */
     public function scopeSearch(Builder $query, string $term): void
     {
@@ -307,21 +312,39 @@ class Food extends Model
         }
 
         $escaped = array_map(fn ($t) => addcslashes($t, '%_\\'), $terms);
+        // A whole word: delimited by start/end, space or comma.
+        $asWord = fn (string $t): array => [$t, "{$t} %", "{$t},%", "% {$t}", "% {$t} %", "% {$t},%"];
 
-        $query->where(function (Builder $q) use ($escaped) {
+        $english = new EnglishFoodSearch($term);
+        $otherWords = array_merge(...array_map($asWord, $english->otherSpellings()));
+        ['titled' => $titled, 'mentioned' => $mentioned] = $english->foods();
+
+        $query->where(function (Builder $q) use ($escaped, $otherWords, $titled, $mentioned) {
             foreach ($escaped as $t) {
                 $q->orWhere('name_en', 'like', "%{$t}%")->orWhere('name_ar_normalized', 'like', "%{$t}%");
             }
+            foreach ($otherWords as $pattern) {
+                $q->orWhere('name_en', 'like', $pattern);
+            }
+            $q->orWhereIn('foods.id', [...$titled, ...$mentioned]);
         });
 
-        // Tier 0: the term as a whole word (delimited by start/end, space or comma).
+        if ($titled !== []) {
+            $query->orderByRaw('CASE WHEN foods.id IN ('.implode(',', $titled).') THEN (CASE WHEN name_ar IS NULL THEN 1 ELSE 0 END) ELSE 2 END');
+        }
+
+        // Tier 0: the term as a whole word.
         $whole = [];
         $bindings = [];
         foreach ($escaped as $t) {
-            foreach (["{$t}", "{$t} %", "{$t},%", "% {$t}", "% {$t} %", "% {$t},%"] as $pattern) {
+            foreach ($asWord($t) as $pattern) {
                 $whole[] = 'name_ar_normalized LIKE ? OR name_en LIKE ?';
                 array_push($bindings, $pattern, $pattern);
             }
+        }
+        foreach ($otherWords as $pattern) {
+            $whole[] = 'name_en LIKE ?';
+            $bindings[] = $pattern;
         }
         $starts = [];
         $startBindings = [];

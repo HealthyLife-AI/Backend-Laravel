@@ -20,11 +20,11 @@ final class Phone
     }
 
     /**
-     * Calling codes of the countries the dashboard offers when adding a
-     * patient (plus Libya, where one of the pilot nutritionists works).
-     * Doubling is only checked for these: a bare "any 1-3 digits repeated"
-     * rule would reject real numbers in countries whose national numbers
-     * can begin with their own code.
+     * Calling codes of our region, Britain and America. The dashboard offers
+     * many more, but doubling is only checked for these: a bare "any 1-3
+     * digits repeated" rule would reject real numbers in countries whose
+     * national numbers can begin with their own code, as a German area code
+     * does (+49 4931 …).
      */
     public const KNOWN_COUNTRY_CODES = ['970', '972', '962', '966', '971', '965', '974', '973', '968', '967', '961', '963', '964', '218', '20', '90', '44', '1'];
 

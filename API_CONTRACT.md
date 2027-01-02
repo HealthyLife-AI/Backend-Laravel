@@ -348,6 +348,26 @@ by UTC hours.
 
 ## Common shapes
 
+**Language of the texts the server writes** (2027-01-02, additive). A text field is in the
+language of `Accept-Language`: English when it asks for English, Arabic for anything else, a
+missing header included, so an installed app reads what it always did. A field that ends in
+`_ar` is Arabic for everyone. Where only an `_ar` field existed there is now a plain one
+beside it; show that one.
+
+| Where | Fields in the reader's language |
+|---|---|
+| `GET /clients/{id}/conditions`, `…/patient-tips`, `…/health-records`, `/posts/templates` | `label` of a condition or an allergy, the ready-made tips |
+| `GET /me/checkins/current`, `/clients/{id}/checkins` | `questions[].label`, `options[].label`, `answers_display` |
+| `GET /me/today`, `/clients/{id}/today` | `meals[].label` and `window`, `reminders[].text`, `motivation` |
+| `GET /me/goal-projection`, `/clients/{id}/goal-projection` | `disclaimer` (beside `disclaimer_ar`) |
+| `GET /me/weight-insight`, `/clients/{id}/weight-insight` | `text` (beside `text_ar`), and the nutritionist's `is_fallback` / `fallback_reason`, which are of the text shown. New reason: `rejected_language` |
+| `POST /clients/{id}/meal-plans/{planId}/summary-suggestion` | `suggestion` and its reason (`rejected_language` here too) |
+| `GET /me/notifications` | `title`, `body`; with no header, the language of the patient's app when it was sent |
+| Warnings on a meal plan | `food_name_en` beside `food_name_ar` |
+
+The weekly summary is written by a job, so it follows the language its nutritionist last used
+the dashboard in ([AI Weekly Summary](#ai-weekly-summary-sprint-5--s5-03s5-04s5-05)).
+
 **User object** (returned by register/login and `GET /me`):
 
 ```json
@@ -369,7 +389,9 @@ gender from their health profile, `null` until one has been filled in — and
 **`patient_code`** (e.g. `"PT-104"`), the code the nutritionist knows them by,
 **`username`** (what they sign in with; `null` for patients added before
 usernames) and **`password_is_temporary`** (`true` until they set their own
-password). These keys are absent for nutritionists and admins. `avatar_url` is
+password). These keys are absent for nutritionists and admins. A nutritionist's
+carries **`country`** and **`timezone`** (the clinic's zone, an IANA name; `null`
+until one is known, and the clinic then runs on `SCHEDULE_TIMEZONE`). `avatar_url` is
 on every user (`null` unless set, e.g. by Google sign-in).
  `nutritionist_id` is only
 non-null for a `client`-role user (the nutritionist that owns them — BR-1).
@@ -503,6 +525,7 @@ here — a nutritionist creates them via invite link (Sprint 2, US-02).
 | `email` | required, string, valid email, max 255, unique |
 | `password` | required, matches `password_confirmation`, min 8 chars, mixed case, at least one number |
 | `terms_version` | optional, `Y-m-d`: the "Last updated" date of the terms shown on the sign-up screen (FE-01). Stored with the time of sign-up; omitted = nothing recorded |
+| `timezone` | optional: the browser's own zone (`Europe/London`), which the clinic starts in. Never a reason to refuse: an unknown name, an offset (`GMT+3`) or `UTC` is left out, as if not sent |
 
 **201 Created** — User object + token pair (flattened into one object, `user` nested):
 
@@ -680,7 +703,7 @@ working at once.
 verified e-mail), then signs the person in — matching by Google id, then by
 verified e-mail, else creating a new nutritionist. Throttle: 10/min.
 
-Request: `{ "access_token": "ya29....", "terms_version": "2026-12-16" }` (`terms_version` optional, as on register; recorded for a nutritionist when it differs from the one already stored).
+Request: `{ "access_token": "ya29....", "terms_version": "2026-12-16", "timezone": "Europe/London" }` (`terms_version` optional, as on register; recorded for a nutritionist when it differs from the one already stored. `timezone` optional, as on register; used only when this creates the account).
 Response `200`: same body as `POST /auth/login`.
 Errors: `401` token rejected · `403` `follow_up_ended` (the e-mail belongs to a
 patient whose follow-up has ended; see Common shapes) · `423` account locked ·
@@ -1000,6 +1023,8 @@ not partially patched):
 - `gender`: `male` \| `female` (Mifflin-St Jeor needs the binary constant).
 - `activity_level`: `sedentary` \| `light` \| `moderate` \| `active` \| `very_active`.
 - `health_conditions` / `allergies` / `food_preferences`: arrays of plain strings.
+- `unmapped_conditions` (response, nutritionist only): the `health_conditions` written as free text before
+  conditions were ticked from a list. `[]` once one is ticked: `health_conditions` is then only their copy.
 - `medications`: array of `{ name, dose?, schedule? }` — only `name` is required per entry.
 
 **200/201** — the saved profile, with `daily_calorie_needs` freshly computed
@@ -1094,6 +1119,7 @@ Owner only (another nutritionist: `404`). `POST` multipart, field `photo` (jpg/p
 | Query param | Values |
 |---|---|
 | `q` | required, 2–255 chars — a **substring** match on either name, ranked: the term as a whole word first, then names starting with it, then words starting with it, then anywhere. A search word ending in `ه` or `ا` also matches the other ending (`تونة` finds `تونا`) |
+| `q` in English | also by its **words**, whole, in any order, singular or plural: `rye bread` finds "Bread, rye", `strawberry` finds "Strawberries, raw"; the last word may be half typed. A British word also stands for the library's own (`courgette`, `beef mince`, `semi-skimmed milk`: `config/food_words.php`). With several words, a food whose name opens with one of them ("Rice, brown") comes before one that only mentions them ("Snacks, brown rice chips"). An Arabic search is not affected |
 | `per_page` | 1–50, default 20 |
 | `kitchen` | optional boolean: only the foods in the nutritionist's kitchen («مطبخي») — hers, or for a patient their nutritionist's |
 
@@ -2329,7 +2355,7 @@ Accepts `specialty`, `clinic_name`, `gender`, `whatsapp_number`, `reply_hours`, 
 
 | field | rules |
 |---|---|
-| `timezone` | optional IANA zone (`Asia/Kuwait`); `null` clears it; anything PHP doesn't know (`GMT+3`) is `422`. Omitted: left as it is |
+| `timezone` | optional IANA zone (`Asia/Kuwait`). An older name that browsers still send (`Europe/Kiev`) is saved, and answered, as the name of today (`Europe/Kyiv`); `null` clears it; anything else (`GMT+3`) is `422`. Omitted: left as it is |
 | `reply_hours` | optional free text, max 100 characters (e.g. «الأحد–الخميس 9–5»), not parsed; `null` clears it. Shown to patients |
 | `gender` | optional, `male` \| `female`; `null` clears it |
 | `whatsapp_number` | optional, **E.164**: a leading `+`, then 8–15 digits, the first not `0`, no spaces or dashes (`^\+[1-9]\d{7,14}$`); `null` clears it. Anything else is `422` |
@@ -2365,7 +2391,7 @@ with `follow_up_ended` for an archived patient.
 override for this patient), `phone_timezone` (sent by the app with the
 notification preferences), `clinic_timezone`, then `SCHEDULE_TIMEZONE`.
 `PUT` takes `{ "timezone": "Asia/Kuwait" }` or `{ "timezone": null }` to clear
-the override (the field is required; an unknown zone is `422`).
+the override (the field is required; an unknown zone is `422`, an older name is not).
 
 ### `DELETE /me/nutritionist-account`
 
@@ -2615,6 +2641,10 @@ week that just closed (Mon-Sun) so every log for it has already landed.
 One client's failure never stops the rest (same isolation as
 `alerts:evaluate` and `notifications:send-log-reminders`).
 
+It is written in the language its nutritionist last used the dashboard in
+(`users.locale`, from `Accept-Language: ar` or `en`, exactly; Arabic until one is
+known). A summary already written keeps its language.
+
 ### `GET /clients/{id}/ai-summaries`
 
 Nutritionist-only (`ai_summary.view`), paginated, newest week first.
@@ -2666,8 +2696,8 @@ system prompt explicitly forbids medical or dietary advice.
   model is not called: the note says the data is insufficient, with
   `is_fallback: true`.
 - A model note is refused if it states a figure that was not given, praises or
-  exaggerates, contradicts the recorded direction, or is not in Arabic. It is
-  asked for once more with the reason, then the template is used.
+  exaggerates, contradicts the recorded direction, or is not in the language it
+  was asked for. It is asked for once more with the reason, then the template is used.
 
 ### Two real bugs found verifying this against production's actual database
 
@@ -2755,7 +2785,8 @@ follow_up_ended` while follow-up has ended; reading still works.
 ### Notifications
 
 All notifications go through one service. Each is an inbox row
-(`patient_notifications`), rendered in the patient's `locale`, and pushed via
+(`patient_notifications`), written in the patient's `locale` (the inbox shows it in
+the language its reader asks for), and pushed via
 FCM only if: Firebase is configured, the patient has a device token, the
 category is on (`system` always is), and it is not their quiet hours in their
 timezone (`timezone`, else the server's `SCHEDULE_TIMEZONE`). Otherwise the row

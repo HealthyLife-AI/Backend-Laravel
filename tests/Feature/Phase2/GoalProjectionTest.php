@@ -329,7 +329,7 @@ class GoalProjectionTest extends TestCase
         $mine = $this->getJson('/api/v1/me/goal-projection', $this->clientToken)->assertOk();
         $json = $mine->json();
 
-        $this->assertSame(['remaining_kg', 'direction', 'scenarios', 'current_level', 'observed_weekly_change_kg', 'disclaimer_ar'], array_keys($json));
+        $this->assertSame(['remaining_kg', 'direction', 'scenarios', 'current_level', 'observed_weekly_change_kg', 'disclaimer', 'disclaimer_ar'], array_keys($json));
         $this->assertSame('medium', $json['current_level']);
         $this->assertEquals(10.0, $json['remaining_kg']);
         $this->assertSame(['level', 'weeks', 'estimated_date', 'reachable'], array_keys($json['scenarios'][0]));

@@ -115,6 +115,29 @@ return [
         ],
     ],
 
+    /*
+    | The same for a reader in English, which needs neither gender nor dialect. The model's own English is judged like
+    | its Arabic: its numbers, its length, these words (whole ones, and their plural), and that it is English at all.
+    */
+    'closing_en' => 'Your nutritionist is following this with you.',
+
+    'blocklist_en' => [
+        'medicine', 'medication', 'drug', 'tablet', 'treatment', 'therapy', 'disease', 'illness', 'diabetes', 'diabetic', 'sugar',
+        'blood pressure', 'hypertension', 'diagnosis', 'diagnose', 'diagnosed', 'calorie', 'kcal',
+    ],
+
+    'fallback_en' => [
+        'water_fluctuation' => ':change over :days. A change like this usually comes from water and salt, which go up and down from day to day, so it is nothing to worry about. Your nutritionist is following this with you.',
+        'consistent' => ':change over :days, and that fits with how you have been following your plan. Keep going the same way. Your nutritionist is following this with you.',
+        'neutral' => ':change over :days. Weight is affected by many things besides food, so what matters is where it goes over a longer time. Your nutritionist is following this with you.',
+    ],
+
+    'change_phrase_en' => [
+        'down' => 'Your weight went down by about :kg kg',
+        'up' => 'Your weight went up by about :kg kg',
+        'flat' => 'Your weight has stayed about the same',
+    ],
+
     'change_phrase_msa' => [
         'down' => 'انخفض وزنك نحو :kg كغ',
         'up' => 'ارتفع وزنك نحو :kg كغ',
