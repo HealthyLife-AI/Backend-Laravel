@@ -1,0 +1,160 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Everyday English words the food library writes another way
+|--------------------------------------------------------------------------
+|
+| The library is the American catalogue (USDA). Left: what someone types, one word or a phrase, singular. Right: the
+| words of the library's name for the SAME food, in any order; never the nearest thing, because its figures go with it
+| (British double cream is not "heavy whipping cream", so it is not here). Looked up by EnglishFoodSearch; a test
+| checks that every line reaches a food the library has.
+|
+*/
+
+return [
+    // Vegetables and pulses
+    'aubergine' => 'eggplant',
+    'beansprout' => 'mung beans sprouted',
+    'beetroot' => 'beets',
+    'bok choy' => 'pak choi',
+    'borlotti bean' => 'cranberry beans',
+    'broad bean' => 'broadbeans',
+    'butter bean' => 'lima beans',
+    'button mushroom' => 'white mushrooms',
+    'cannellini bean' => 'white beans',
+    'cavolo nero' => 'kale',
+    'cherry tomato' => 'red ripe raw tomatoes',
+    'chestnut mushroom' => 'crimini mushrooms',
+    'chick pea' => 'chickpeas',
+    'chilli' => 'chili',
+    'chillies' => 'chili',
+    'chinese leaf' => 'chinese cabbage',
+    'corn on the cob' => 'sweet corn',
+    'courgette' => 'zucchini',
+    'french bean' => 'green snap beans',
+    'garden pea' => 'green peas',
+    'gherkin' => 'pickles',
+    'haricot bean' => 'navy beans',
+    'mangetout' => 'edible podded peas',
+    'petit pois' => 'green peas',
+    'rocket' => 'arugula',
+    'runner bean' => 'green snap beans',
+    'spring green' => 'collards',
+    'sugar snap pea' => 'edible podded peas',
+    'swede' => 'rutabagas',
+    'sweetcorn' => 'sweet corn',
+    'vine tomato' => 'red ripe raw tomatoes',
+
+    // Potatoes
+    'chip' => 'french fries',
+    'crisp' => 'potato chips',
+    'jacket potato' => 'baked potatoes',
+    'mash' => 'mashed potatoes',
+    'new potato' => 'boiled potatoes',
+
+    // Fruit, nuts and seeds
+    'blackcurrant' => 'black currants',
+    'brazil nut' => 'brazilnuts',
+    'groundnut' => 'peanuts',
+    'linseed' => 'flaxseed',
+    'lychee' => 'litchis',
+    'pawpaw' => 'papayas',
+    'physalis' => 'groundcherries',
+    'redcurrant' => 'red currants',
+    'satsuma' => 'tangerines',
+    'sharon fruit' => 'japanese persimmons',
+    'sultana' => 'raisins',
+
+    // Bread, flour and cereals
+    'breadcrumb' => 'bread crumbs',
+    'bread roll' => 'dinner rolls',
+    'burger bun' => 'hamburger rolls',
+    'cornflake' => 'corn flakes',
+    'cornflour' => 'cornstarch',
+    'pitta' => 'pita',
+    'plain flour' => 'all purpose flour',
+    'porridge' => 'oats cooked water',
+    'porridge oats' => 'oats dry',
+    'rolled oats' => 'oats dry',
+    'self raising flour' => 'self rising flour',
+    'strong flour' => 'bread flour',
+    'wholegrain' => 'whole grain',
+    'wholemeal' => 'whole wheat',
+    'wholewheat' => 'whole wheat',
+    'wrap' => 'tortillas',
+
+    // Milk, cheese and eggs
+    'fat free' => ['nonfat', 'non fat'],
+    'full fat' => 'whole',
+    'low fat' => 'lowfat',
+    'omelette' => 'omelet',
+    'semi skimmed' => 'reduced fat 2%',
+    'single cream' => 'light cream',
+    'skimmed' => ['skim', 'nonfat'],
+    'soft cheese' => 'cream cheese',
+    'soured cream' => 'sour cream',
+    'soy milk' => 'soymilk',
+    'soya' => 'soy',
+    'soya bean' => 'soybeans',
+    'soya milk' => 'soymilk',
+    'yoghurt' => 'yogurt',
+
+    // Meat and fish
+    'beefburger' => 'hamburger',
+    'black pudding' => 'blood sausage',
+    'burger' => 'hamburger',
+    'calamari' => 'squid',
+    'chicken fillet' => 'chicken breast',
+    'coley' => 'atlantic pollock',
+    'dover sole' => 'flatfish',
+    'fillet steak' => 'beef tenderloin',
+    'fish finger' => 'fish sticks',
+    'gammon' => 'ham',
+    'king prawn' => 'shrimp',
+    'kipper' => 'herring kippered',
+    'lemon sole' => 'flatfish',
+    'mince' => 'ground',
+    'minced' => 'ground',
+    'plaice' => 'flatfish',
+    'prawn' => 'shrimp',
+    'rump steak' => 'top sirloin steak',
+    'salt beef' => 'corned beef',
+    'silverside' => 'bottom round',
+    'tiger prawn' => 'shrimp',
+    'topside' => 'top round',
+
+    // Cupboard, sweet things and drinks
+    'bicarbonate of soda' => 'baking soda',
+    'biscuit' => 'cookies',
+    'caster sugar' => 'granulated sugars',
+    'demerara sugar' => 'brown sugars',
+    'filter coffee' => 'coffee brewed',
+    'fizzy drink' => 'carbonated beverages',
+    'hoummus' => 'hummus',
+    'houmous' => 'hummus',
+    'ice lolly' => 'ice pop',
+    'icing sugar' => 'powdered sugars',
+    'jelly' => 'gelatin desserts',
+    'ketchup' => 'catsup',
+    'lager' => 'beer',
+    'marmite' => 'yeast extract',
+    'mayo' => 'mayonnaise',
+    'passata' => 'tomato puree',
+    'plain chocolate' => 'dark chocolate',
+    'rapeseed oil' => 'canola oil',
+    'stock cube' => 'bouillon cubes',
+    'tomato ketchup' => 'catsup',
+    'tomato puree' => 'tomato paste',
+    'treacle' => 'molasses',
+    'whisky' => 'whiskey',
+
+    // How it is made
+    'bolognese' => 'meat sauce',
+    'grilled' => 'broiled',
+    'lasagne' => 'lasagna',
+    'mac and cheese' => 'macaroni cheese',
+    'natural' => 'plain',
+    'roast' => 'roasted',
+    'tinned' => 'canned',
+];
