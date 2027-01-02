@@ -23,6 +23,7 @@ use App\Services\Auth\GoogleAuthService;
 use App\Services\Auth\JwtService;
 use App\Services\Auth\RefreshTokenService;
 use App\Services\Clients\FollowUpService;
+use App\Support\ClinicDay;
 use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -55,6 +56,7 @@ class AuthController extends Controller
             'password' => $request->string('password'),
         ]);
 
+        $user->forceFill(['timezone' => ClinicDay::ofPlace($request->input('timezone'))])->save();
         $user->assignRole('nutritionist');
         $this->recordTermsAcceptance($user, $request->input('terms_version'));
 
@@ -162,7 +164,7 @@ class AuthController extends Controller
         }
 
         try {
-            $user = $this->google->authenticate($request->string('access_token'));
+            $user = $this->google->authenticate($request->string('access_token'), ClinicDay::ofPlace($request->input('timezone')));
         } catch (InvalidGoogleTokenException $e) {
             return response()->json(['message' => $e->getMessage()], 401);
         }

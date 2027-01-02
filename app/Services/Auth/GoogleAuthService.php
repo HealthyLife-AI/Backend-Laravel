@@ -39,9 +39,11 @@ class GoogleAuthService
     }
 
     /**
+     * @param  ?string  $timezone  the clinic zone a new account starts with; an existing one keeps its own
+     *
      * @throws InvalidGoogleTokenException
      */
-    public function authenticate(string $accessToken): User
+    public function authenticate(string $accessToken, ?string $timezone = null): User
     {
         if (! $this->isConfigured()) {
             throw new InvalidGoogleTokenException('Google sign-in is not configured on this server.');
@@ -49,7 +51,7 @@ class GoogleAuthService
 
         $profile = $this->verifiedProfile($accessToken);
 
-        return DB::transaction(function () use ($profile) {
+        return DB::transaction(function () use ($profile, $timezone) {
             $user = User::query()->where('google_id', $profile['sub'])->first()
                 ?? User::query()->where('email', $profile['email'])->first();
 
@@ -61,7 +63,7 @@ class GoogleAuthService
                     'avatar_url' => $profile['picture'],
                     'password' => Hash::make(Str::random(48)),
                 ]);
-                $user->forceFill(['email_verified_at' => now()])->save();
+                $user->forceFill(['email_verified_at' => now(), 'timezone' => $timezone])->save();
                 $user->assignRole('nutritionist');
 
                 return $user;

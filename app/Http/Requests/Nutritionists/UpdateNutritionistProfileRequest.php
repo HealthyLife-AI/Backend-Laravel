@@ -40,7 +40,7 @@ class UpdateNutritionistProfileRequest extends FormRequest
 
             // X-01: the clinic zone (IANA, e.g. Asia/Kuwait). Stored on the user, not the
             // profile; a patient without an override or a phone zone lives in it.
-            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all'],
+            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all_with_bc'],
         ];
     }
 }

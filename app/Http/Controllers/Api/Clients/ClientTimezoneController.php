@@ -29,7 +29,7 @@ class ClientTimezoneController extends Controller
         abort_unless($subscriber->belongsToCaller(), 404);
 
         $data = $request->validate([
-            'timezone' => ['present', 'nullable', 'string', 'timezone:all'],
+            'timezone' => ['present', 'nullable', 'string', 'timezone:all_with_bc'],
         ]);
 
         $subscriber->forceFill(['timezone' => $data['timezone']])->save();

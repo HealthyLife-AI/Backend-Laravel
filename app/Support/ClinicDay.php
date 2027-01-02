@@ -79,6 +79,15 @@ final class ClinicDay
     }
 
     /**
+     * The zone a browser sent, when it says where the person is ("Europe/London"); null for anything else. One that
+     * hides its clock says "UTC", and a clinic's hours must not be taken from that.
+     */
+    public static function ofPlace(mixed $zone): ?string
+    {
+        return is_string($zone) && str_contains($zone, '/') && ! str_starts_with($zone, 'Etc/') && self::isZone($zone) ? $zone : null;
+    }
+
+    /**
      * X-01 jobs: the local date whose slot ("20:00") the zone's clock has passed less than
      * $windowMinutes ago, or null outside that window. A job running every 15 minutes sends
      * to a patient when this returns a date it hasn't sent for yet.

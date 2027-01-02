@@ -42,6 +42,8 @@ class UserResource extends JsonResource
             // A nutritionist's country (read-only for them: only an admin sets it).
             $this->mergeWhen($this->hasRole('nutritionist'), fn () => [
                 'country' => $this->country ?: RegionalCountry::default(),
+                // The clinic's own zone; null until one is known.
+                'timezone' => $this->timezone,
                 // BE-17: for the dashboard's "confirm your e-mail" banner.
                 'email_verified' => $this->email_verified_at !== null,
                 'email_verification_required' => $this->needsEmailVerification(),
