@@ -596,7 +596,7 @@ class WeightInsightTest extends TestCase
 
         $response = $this->getJson('/api/v1/me/weight-insight', $this->clientToken)->assertOk();
 
-        $this->assertSame(['from_date', 'to_date', 'change_kg', 'text_ar'], array_keys($response->json()));
+        $this->assertSame(['from_date', 'to_date', 'change_kg', 'text', 'text_ar'], array_keys($response->json()));
         $this->assertStringNotContainsString('provider_failed', $response->getContent());
     }
 
@@ -1157,9 +1157,10 @@ class WeightInsightTest extends TestCase
 
         $response = $this->getJson('/api/v1/me/weight-insight', $this->clientToken)->assertOk();
 
-        $this->assertSame(['from_date', 'to_date', 'change_kg', 'text_ar'], array_keys($response->json()), 'never any fact beyond the change');
+        $this->assertSame(['from_date', 'to_date', 'change_kg', 'text', 'text_ar'], array_keys($response->json()), 'never any fact beyond the change');
         $response->assertExactJson([
-            'from_date' => $this->day(14), 'to_date' => $this->day(0), 'change_kg' => -1.2, 'text_ar' => 'نزل وزنك شوي. وأخصائيتك بتتابع معك.',
+            'from_date' => $this->day(14), 'to_date' => $this->day(0), 'change_kg' => -1.2,
+            'text' => 'نزل وزنك شوي. وأخصائيتك بتتابع معك.', 'text_ar' => 'نزل وزنك شوي. وأخصائيتك بتتابع معك.',
         ]);
         foreach (['adherence', 'sodium', 'off_plan', 'logged', 'facts', 'is_fallback', 'checkin'] as $leak) {
             $this->assertStringNotContainsString($leak, $response->getContent());

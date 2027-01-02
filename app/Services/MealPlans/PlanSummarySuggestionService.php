@@ -19,8 +19,9 @@ use Illuminate\Support\Facades\Log;
  * Every figure in the result is computed HERE, from the plan's own
  * items, and the opening line is assembled by this service. The model is
  * asked only to name the pattern ("قليل الكربوهيدرات، عالي البروتين")
- * and add one follow-up note; a reply that introduces any digit not in
- * the computed first line is rejected outright. An LLM that is confident
+ * and add one follow-up note, in the language the nutritionist reads the
+ * dashboard in; a reply that introduces any digit not in the computed
+ * first line is rejected outright. An LLM that is confident
  * and wrong about a macro percentage is worse than no suggestion.
  *
  * What is sent: the computed figures, the goal type, the allergy GROUPS
@@ -39,14 +40,14 @@ class PlanSummarySuggestionService
 
     /**
      * `fallback_reason` says why only the first line came back: not_configured | provider_failed | empty |
-     * rejected_length | rejected_digit | macro_label (null when the model's note was used).
+     * rejected_language | rejected_length | rejected_digit | macro_label (null when the model's note was used).
      *
      * @return array{suggested_summary: string, suggested_approved_calories: ?int, is_fallback: bool, fallback_reason: ?string}
      */
-    public function suggest(MealPlan $plan, Subscriber $subscriber): array
+    public function suggest(MealPlan $plan, Subscriber $subscriber, string $lang = 'ar'): array
     {
         $figures = $this->figures($plan);
-        $headline = $this->headline($figures);
+        $headline = $this->headline($figures, $lang);
         $approved = $plan->approved_calories !== null
             ? (int) $plan->approved_calories
             : CalorieTarget::effective($subscriber);
@@ -57,7 +58,7 @@ class PlanSummarySuggestionService
 
         try {
             $reply = $this->llm->chatJson([
-                ['role' => 'system', 'content' => $this->systemPrompt()],
+                ['role' => 'system', 'content' => $lang === 'en' ? $this->englishPrompt() : $this->systemPrompt()],
                 ['role' => 'user', 'content' => $this->userPrompt($figures, $subscriber, $approved)],
             ], ['max_completion_tokens' => 600], ['feature' => 'plan_summary', 'nutritionist_id' => $subscriber->nutritionist_id, 'subscriber_id' => $subscriber->id]);
         } catch (AiGenerationException $e) {
@@ -71,9 +72,10 @@ class PlanSummarySuggestionService
 
         $reason = match (true) {
             $note === '' => 'empty',
+            $lang === 'en' && preg_match('/\p{Arabic}/u', $note) === 1 => 'rejected_language',
             mb_strlen($note) > self::MAX_MODEL_CHARS => 'rejected_length',
             $this->inventsNumbers($note, $headline) => 'rejected_digit',
-            $this->claimsMacroPattern($note, $figures['labels']) => 'macro_label',
+            $lang === 'en' ? $this->claimsMacroPatternInEnglish($note, $figures['labels']) : $this->claimsMacroPattern($note, $figures['labels']) => 'macro_label',
             default => null,
         };
 
@@ -129,8 +131,12 @@ class PlanSummarySuggestionService
     }
 
     /** @param array{kcal: int, protein: int, carbs: int, fat: int} $f */
-    private function headline(array $f): string
+    private function headline(array $f, string $lang): string
     {
+        if ($lang === 'en') {
+            return "{$f['kcal']} kcal · Protein {$f['protein']}% · Carbs {$f['carbs']}% · Fat {$f['fat']}%";
+        }
+
         return "{$f['kcal']} سعرة · بروتين {$f['protein']}% · كربوهيدرات {$f['carbs']}% · دهون {$f['fat']}%";
     }
 
@@ -191,6 +197,55 @@ class PlanSummarySuggestionService
         }
 
         return false;
+    }
+
+    /**
+     * The same for a note in English: "low-carb", "high in fat and carbs", "protein-rich", "fat is low".
+     *
+     * @param  array{low_carb: bool, high_protein: bool, low_fat: bool}  $labels
+     */
+    private function claimsMacroPatternInEnglish(string $note, array $labels): bool
+    {
+        $nouns = ['carb' => 'carb(?:s|ohydrates?)?|starch(?:es|y)?', 'protein' => 'proteins?', 'fat' => 'fats?|fatty'];
+        $any = implode('|', $nouns);
+        $allowed = ['low:carb' => $labels['low_carb'], 'high:protein' => $labels['high_protein'], 'low:fat' => $labels['low_fat']];
+
+        foreach (['low' => 'low|lower|reduced|poor', 'high' => 'high|higher|rich'] as $direction => $adjective) {
+            // One adjective can cover several nouns ("low in fat and carbs"), and can stand on either side of them.
+            $list = '(?:'.$any.')(?:\s*(?:,|and|&)+\s*(?:'.$any.'))*';
+            preg_match_all('/\b(?:'.$adjective.')(?:\s+in)?[\s-]+('.$list.')\b|\b('.$list.')(?:\s+(?:is|are))?[\s-]+(?:'.$adjective.')\b/iu', $note, $claims);
+
+            foreach ($nouns as $macro => $noun) {
+                $claimed = preg_match('/\b(?:'.$noun.')\b/iu', implode(' ', [...$claims[1], ...$claims[2]])) === 1;
+
+                if ($claimed && ! ($allowed["{$direction}:{$macro}"] ?? false)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function englishPrompt(): string
+    {
+        return <<<'PROMPT'
+            You write one short note for a nutritionist's own file, in British English.
+
+            You are given a meal plan's computed figures. Do NOT restate them,
+            do NOT compute anything, and do NOT write ANY digit at all.
+
+            Reply as JSON: {"summary": "..."}
+
+            The value must be at most 250 characters, in English, and contain:
+            - the pattern of the plan in a few words, ONLY from the flags you are given: say "low-carb" only when
+              low_carb is true, "high-protein" only when high_protein is true, "low-fat" only when low_fat is true.
+              A flag that is false means the plan is NOT that: never call it that, and never call a plan high in
+              carbohydrates or fat, or low in protein. With no flag true, say nothing about macros or call the plan balanced;
+            - one short follow-up note for the next visit.
+
+            No greetings, no patient name, no medical claims, no numbers.
+            PROMPT;
     }
 
     private function systemPrompt(): string

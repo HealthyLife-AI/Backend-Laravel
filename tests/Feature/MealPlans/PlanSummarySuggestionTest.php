@@ -11,6 +11,7 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\AuthenticatesForApi;
 use Tests\TestCase;
 
@@ -199,7 +200,7 @@ class PlanSummarySuggestionTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('unearnedLabels')]
+    #[DataProvider('unearnedLabels')]
     public function test_a_macro_label_the_numbers_do_not_earn_falls_back_to_the_first_line(string $reply): void
     {
         Http::fake(['*' => Http::response($this->reply($reply))]);
@@ -269,7 +270,7 @@ class PlanSummarySuggestionTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('rejectionReasons')]
+    #[DataProvider('rejectionReasons')]
     public function test_a_rejected_note_says_why(string $reply, string $reason): void
     {
         Http::fake(['*' => Http::response($this->reply($reply))]);
@@ -344,5 +345,60 @@ class PlanSummarySuggestionTest extends TestCase
 
         $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/{$this->plan['id']}/summary-suggestion", [], $this->bearerFor($stranger))
             ->assertNotFound();
+    }
+
+    // ---- a nutritionist who reads the dashboard in English -----------------------------------------------
+
+    private function suggestInEnglish(string ...$replies): TestResponse
+    {
+        if ($replies !== []) {
+            Http::fake(['*' => Http::sequence(array_map(fn (string $r) => Http::response($this->reply($r)), $replies))]);
+        }
+
+        return $this->postJson("/api/v1/clients/{$this->subscriber->id}/meal-plans/{$this->plan['id']}/summary-suggestion", [], $this->token() + ['Accept-Language' => 'en'])->assertOk();
+    }
+
+    public function test_an_english_dashboard_gets_the_suggestion_in_english(): void
+    {
+        $this->suggestInEnglish('A balanced pattern. Review how closely it was followed at the next visit.')
+            ->assertJsonPath('is_fallback', false)
+            ->assertJsonPath('suggested_summary', "1000 kcal · Protein 21% · Carbs 42% · Fat 38%\nA balanced pattern. Review how closely it was followed at the next visit.");
+
+        Http::assertSent(function ($request): bool {
+            $this->assertStringContainsString('in British English', $request['messages'][0]['content']);
+
+            return preg_match('/\p{Arabic}/u', $request['messages'][0]['content']) === 0;
+        });
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function badEnglishNotes(): array
+    {
+        return [
+            'in Arabic' => ['نمط متوازن. متابعة بعد أسبوعين.', 'rejected_language'],
+            'a number' => ['A balanced plan. Aim for 1450 next time.', 'rejected_digit'],
+            'low-carb' => ['A low-carb pattern. Check again at the next visit.', 'macro_label'],
+            'low in carbohydrates' => ['The plan is low in carbohydrates.', 'macro_label'],
+            'rich in protein' => ['A plan Rich in Protein.', 'macro_label'],
+            'protein-rich' => ['A protein-rich plan.', 'macro_label'],
+            'fat is low' => ['Fat is low in this plan.', 'macro_label'],
+            'high in fat' => ['High in fat. Check again at the next visit.', 'macro_label'],
+            'several at once' => ['A plan high in vegetables, and low in fat and carbs.', 'macro_label'],
+        ];
+    }
+
+    #[DataProvider('badEnglishNotes')]
+    public function test_a_bad_english_note_leaves_the_first_line_alone(string $note, string $reason): void
+    {
+        $this->suggestInEnglish($note)->assertJsonPath('fallback_reason', $reason)->assertJsonPath('suggested_summary', '1000 kcal · Protein 21% · Carbs 42% · Fat 38%');
+    }
+
+    /** What the server's own figures back may be said, and only that. */
+    public function test_an_earned_english_label_is_kept(): void
+    {
+        config(['nutrition.macro_labels' => ['low_carb_max' => 26, 'high_protein_min' => 30, 'low_fat_max' => 39]]);
+
+        $this->suggestInEnglish('A low-fat pattern with plenty of vegetables. Check again at the next visit.', 'Low in fat and carbs.')->assertJsonPath('is_fallback', false);
+        $this->suggestInEnglish()->assertJsonPath('fallback_reason', 'macro_label');
     }
 }

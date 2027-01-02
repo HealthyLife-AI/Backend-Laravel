@@ -19,6 +19,7 @@ use App\Services\MealPlans\MealPlanService;
 use App\Services\MealPlans\NutritionWarningService;
 use App\Services\MealPlans\PlanSummarySuggestionService;
 use App\Services\Notifications\NotificationService;
+use App\Support\ReaderLanguage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -188,12 +189,12 @@ class MealPlanController extends Controller
      * only names the pattern and adds a follow-up note (see the
      * service), and a reply that invents a number is rejected.
      */
-    public function suggestSummary(Subscriber $subscriber, MealPlan $mealPlan, PlanSummarySuggestionService $suggestions): JsonResponse
+    public function suggestSummary(Subscriber $subscriber, MealPlan $mealPlan, PlanSummarySuggestionService $suggestions, Request $request): JsonResponse
     {
         abort_unless($subscriber->belongsToCaller(), 404);
         abort_unless($mealPlan->subscriber_id === $subscriber->id, 404);
 
-        return response()->json($suggestions->suggest($mealPlan->load(self::EAGER_LOAD), $subscriber));
+        return response()->json($suggestions->suggest($mealPlan->load(self::EAGER_LOAD), $subscriber, ReaderLanguage::of($request)));
     }
 
     /**
